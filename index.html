@@ -39,7 +39,19 @@ canvas:focus-visible{box-shadow:0 0 0 3px var(--teal)}
 .keys dd{margin:0;min-width:0}
 .card p{margin:0;color:var(--muted)}
 kbd{font-family:var(--display);font-size:10px}
-@media (max-width:420px){.pad button{width:60px;height:60px}.pad button.dir{width:56px}}
+/* Phone mode: big thumb-sized controls, no instructions, game fills the width */
+body.phone{padding-block:8px 16px}
+body.phone header,body.phone .card{display:none}
+body.phone .wrap{gap:12px}
+body.phone .screen{width:min(100%,calc((100svh - 300px)*256/224));min-width:min(100%,280px)}
+body.phone .pad{display:flex;width:100%;max-width:640px;padding-inline:4px}
+body.phone .pad .grp{gap:clamp(10px,3vw,18px)}
+body.phone .pad button{width:clamp(70px,20vw,110px);height:clamp(70px,20vw,110px);font-size:clamp(18px,5vw,26px);border-width:4px;box-shadow:0 6px 0 #000}
+body.phone .pad button.dir{width:clamp(64px,18vw,100px);border-radius:18px;font-size:clamp(24px,7vw,36px)}
+body.phone .pad .grp.ab{align-items:flex-end}
+body.phone .pad button.b{margin-bottom:28px}
+body.phone .pad button.down{transform:translateY(5px);box-shadow:0 1px 0 #000}
+@media (orientation:landscape){body.phone .screen{width:min(100%,calc((100svh - 70px)*256/224))}body.phone .wrap{flex-direction:row;flex-wrap:wrap;justify-content:center}}
 </style>
 
 <div class="wrap">
@@ -53,14 +65,14 @@ kbd{font-family:var(--display);font-size:10px}
       <button class="dir" data-act="left" aria-label="שמאלה">◀</button>
       <button class="dir" data-act="right" aria-label="ימינה">▶</button>
     </div>
-    <div class="grp">
+    <div class="grp ab">
       <button class="b" data-act="fire" aria-label="זריקה">B</button>
       <button class="a" data-act="jump" aria-label="קפיצה">A</button>
     </div>
   </div>
   <div class="bar">
     <button id="muteBtn" type="button">🔈 לחצו כאן להפעלת צליל</button>
-    <button id="padBtn" type="button">🎮 כפתורי מגע</button>
+    <button id="padBtn" type="button">📱 מעבר למצב טלפון</button>
   </div>
   <section class="card">
     <h2>איך משחקים</h2>
@@ -370,11 +382,17 @@ pad.querySelectorAll('button').forEach(b=>{
   b.addEventListener('contextmenu',e=>e.preventDefault());
 });
 let isTouch=matchMedia('(pointer:coarse)').matches;
-if(isTouch)pad.classList.add('on');
-addEventListener('touchstart',()=>{if(!isTouch){isTouch=true;pad.classList.add('on')}},{passive:true});
+function setMode(m,save){
+  const phone=m==='phone';isTouch=phone;document.body.classList.toggle('phone',phone);pad.classList.toggle('on',phone);
+  document.getElementById('padBtn').textContent=phone?'💻 מעבר למצב מחשב':'📱 מעבר למצב טלפון';
+  if(save){try{localStorage.setItem('mira-mode',m)}catch(e){}}
+}
+let savedMode=null;try{savedMode=localStorage.getItem('mira-mode')}catch(e){}
+setMode(savedMode||(isTouch?'phone':'pc'));
+addEventListener('touchstart',()=>{if(!isTouch&&!savedMode)setMode('phone')},{passive:true});
 cv.addEventListener('pointerdown',()=>{initAudio();cv.focus();if(['title','over','win'].includes(GS.state)){touch.start=true;setTimeout(()=>touch.start=false,80)}});
 const muteBtn=document.getElementById('muteBtn');muteBtn.onclick=()=>{const wasOff=!AC||AC.state!=='running';initAudio();if(wasOff&&!muted){SFX.fruit();return}setMuted(!muted)};
-document.getElementById('padBtn').onclick=()=>pad.classList.toggle('on');
+document.getElementById('padBtn').onclick=()=>{savedMode=document.body.classList.contains('phone')?'pc':'phone';setMode(savedMode,true)};
 
 /* ---------------- game state ---------------- */
 const GS={state:'title',stage:0,score:0,lives:3,hasBoom:false,stT:0,t:0,hi:0};

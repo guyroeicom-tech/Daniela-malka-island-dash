@@ -131,7 +131,7 @@ DX.registerLevel({
   drain:100/(60*38),
   outro:'portal',
   start:{missiles:0},
-  boss:{hp:8,speed:1.25,shoot:true,intro:'🦅 הציפור חזרה, והיא יורה נוצות!<br><small>חרב, טילים או קפיצה עליה</small>'},
+  boss:{hp:5,speed:1,shoot:true,shootEvery:120,feathers:1,featherSpeed:.07,weapon:'bow',arrows:10,intro:'🦅 הציפור חזרה, והיא יורה נוצות!<br><small>קיבלת קשת 🏹 עם 10 חיצים · X או הכפתור · 5 פגיעות</small>'},
   music:{bpm:126,voice:'synth',
     lead:'A4 . C5 E5 . A5 . G5 E5 . D5 . C5 . D5 E5 . . G5 . E5 . D5 C5 . D5 . B4 . . . . A4 . C5 E5 . A5 . B5 C6 . B5 . A5 . G5 E5 . . F5 . E5 . D5 C5 . B4 . G#4 . A4 . . .',
     bass:'A2 . A2 A3 . A2 A2 . F2 . F2 F3 . F2 F2 . C3 . C3 C4 . C3 C3 . G2 . G2 G3 E2 . E2 .',

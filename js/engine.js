@@ -69,6 +69,7 @@ function noise(dur,vol,when,hp=1000,dest){
   g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f);f.connect(g);g.connect(dest||master);s.start(t);s.stop(t+dur+.03);
 }
 const SFX={
+  bow:()=>{tone(520,.08,'triangle',.12,0,260);noise(.05,.06,0,3000)},
   laser:()=>{tone(1400,.18,'sawtooth',.06,0,300);tone(2100,.12,'square',.03,0,600)},
   jump:()=>tone(330,.15,'square',.09,0,700),
   fruit:()=>{tone(988,.07);if(live())tone(1319,.1,'square',.1,AC.currentTime+.06)},
@@ -272,9 +273,10 @@ function showCap(text){capEl.textContent=text;capEl.hidden=false}
 function hideCap(){capEl.hidden=true}
 function updButtons(){
   const fi=$('fire');if(!fi||!P)return;
-  const has=(boss&&!boss.dead&&P.laser)||P.hasSword||P.missiles>0;
+  const bw=boss&&!boss.dead&&P.bossW;
+  const has=(bw==='laser')||(bw==='bow'&&P.arrows>0)||P.hasSword||P.missiles>0;
   fi.classList.toggle('off',!has);
-  const ic=(boss&&!boss.dead&&P.laser)?'⚡':P.missiles>0?'🚀':'🗡️';if(fi.textContent!==ic)fi.textContent=ic;
+  const ic=bw==='laser'?'⚡':bw==='bow'?'🏹'+P.arrows:P.missiles>0?'🚀':'🗡️';if(fi.textContent!==ic)fi.textContent=ic;
 }
 
 /* =============== player =============== */
@@ -326,9 +328,10 @@ function moveBody(b,noWall){
     if(land(b.x+.05)||land(b.x+b.w-.05)){b.y=top-b.h;b.vy=0;b.onGround=true}}
   else if(solid(b.x+.05,b.y)||solid(b.x+b.w-.05,b.y)){b.y=Math.floor(b.y)+1;b.vy=0}
 }
-/* One weapon button: laser during a boss fight (if the decade gives one), sword when an enemy is close, otherwise missiles, otherwise sword. */
+/* One weapon button: the decade's boss weapon (laser / bow) during a boss fight, sword when an enemy is close, otherwise missiles, otherwise sword. */
 function weapon(){
-  if(boss&&!boss.dead&&P.laser)return'laser';
+  if(boss&&!boss.dead&&P.bossW==='laser')return'laser';
+  if(boss&&!boss.dead&&P.bossW==='bow'&&P.arrows>0)return'bow';
   if(P.hasSword){const hb={x:P.face>0?P.x+P.w-.1:P.x-1.8,y:P.y,w:1.9,h:P.h};
     if(ents.some(e=>e.alive&&(e.kind==='enemy'||e.kind==='rock')&&overlap(hb,e)))return'sword'}
   if(P.missiles>0)return'missile';
@@ -338,11 +341,19 @@ function weapon(){
 function attack(){
   if(G.state!=='play'||P.dead)return;
   const w=weapon();
-  if(w==='laser')fireLaser();else if(w==='missile')fireMissile();else if(w==='sword')swingSword();else tone(160,.06,'square',.05);
+  if(w==='laser')fireLaser();else if(w==='bow')fireArrow();else if(w==='missile')fireMissile();else if(w==='sword')swingSword();else tone(160,.06,'square',.05);
 }
 function fireLaser(){
   if(P.laserCd>0)return;P.laserCd=18;SFX.laser();
   shots.push({laser:true,x:P.x+P.w/2,y:P.y+.5,w:.5,h:.5,vx:P.face*.3,vy:-.2,life:120});
+}
+function fireArrow(){ // aimed at the boss when fired, with a little aim assist
+  if(P.laserCd>0||P.arrows<=0)return;P.laserCd=16;P.arrows--;SFX.bow();
+  const sx=P.x+P.w/2,sy=P.y+.5,dx=boss.x+boss.w/2-sx,dy=boss.y+boss.h/2-sy,d=Math.hypot(dx,dy)||1;
+  P.face=dx>=0?1:-1;
+  shots.push({arrow:true,x:sx,y:sy,w:.45,h:.45,vx:dx/d*.36,vy:dy/d*.36,life:90});
+  if(P.arrows===0)P.refillT=0;
+  updButtons();
 }
 function fireMissile(){
   if(G.state!=='play'||P.dead)return;
@@ -398,7 +409,13 @@ function updateEnts(){
   }
   for(const e of ents)if(e.cool>0)e.cool--;
   if(P.laserCd>0)P.laserCd--;
+  if(P.bossW==='bow'&&P.arrows<=0&&boss&&!boss.dead&&++P.refillT>150){P.arrows=6;SFX.power();showMsg('🏹 עוד 6 חיצים!',70);updButtons()}
   for(const s of shots){
+    if(s.arrow){
+      if(boss&&!boss.dead){const dx=boss.x+boss.w/2-s.x,dy=boss.y+boss.h/2-s.y,d=Math.hypot(dx,dy)||1;s.vx+=(dx/d*.36-s.vx)*.04;s.vy+=(dy/d*.36-s.vy)*.04}
+      s.x+=s.vx;s.y+=s.vy;s.life--;if(s.y<-2||s.x<G.cam-1||s.x>G.cam+VIEW_COLS+1)s.life=0;
+      if(boss&&!boss.dead&&s.life>0&&overlap(s,boss)){boss.inv=0;hitBoss(1);s.life=0;burst(s.x,s.y,['#fff','#ffd23f','#c98a4b'],8)}
+      continue}
     if(s.laser){ // homing laser missile: steers toward the boss
       if(boss&&!boss.dead){const dx=boss.x+boss.w/2-s.x,dy=boss.y+boss.h/2-s.y,d=Math.hypot(dx,dy)||1;s.vx+=(dx/d*.34-s.vx)*.12;s.vy+=(dy/d*.34-s.vy)*.12}
       s.x+=s.vx;s.y+=s.vy;s.life--;if(s.life%3===0)parts.push({x:s.x,y:s.y,vx:0,vy:0,life:16,col:s.life%2?'#ff5cf0':'#5cf2ff',g:0});
@@ -416,7 +433,7 @@ function startBoss(z){
   G.camLock=Math.max(0,Math.min(cols-VIEW_COLS,Math.floor(z.x)-8));
   const B=L.boss;boss={x:G.camLock+11,y:1,w:2.4,h:1.8,hp:B.hp,maxHp:B.hp,state:'hover',t:0,inv:0,dead:false,deadT:0,dir:-1,speed:B.speed||1,shoot:!!B.shoot,name:B.name};
   playSong(L.bossMusic||L.music);SFX.squawk();
-  if(B.laser){P.laser=true;P.laserCd=0}
+  P.bossW=B.weapon||null;P.laserCd=0;if(B.weapon==='bow'){P.arrows=B.arrows||10;P.refillT=0}
   showMsg(B.intro||'הציפור החוטפת!',150);updButtons();
 }
 function groundUnder(x){for(let y=0;y<ROWS;y++)if(solid(x,y))return y;return ROWS}
@@ -428,7 +445,8 @@ function updateBoss(){
   const sp=b.speed;
   switch(b.state){
     case'hover':b.y+=(1-b.y)*.05;b.x+=b.dir*.05*sp;if(b.x<left){b.x=left;b.dir=1}if(b.x>right){b.x=right;b.dir=-1}
-      if(b.shoot&&b.t%70===35){for(let i=-1;i<=1;i++){const dx=P.x-b.x,dy=P.y-b.y,d=Math.hypot(dx,dy)||1;eshots.push({x:b.x+b.w/2,y:b.y+b.h,w:.35,h:.35,vx:dx/d*.09+i*.03,vy:dy/d*.09,life:200})}SFX.shot&&SFX.shot()}
+      const B=L.boss,ev=B.shootEvery||70,n=B.feathers||3,fs=B.featherSpeed||.09;
+      if(b.shoot&&b.t%ev===(ev>>1)){for(let k=0;k<n;k++){const i=k-(n-1)/2,dx=P.x-b.x,dy=P.y-b.y,d=Math.hypot(dx,dy)||1;eshots.push({x:b.x+b.w/2,y:b.y+b.h,w:.35,h:.35,vx:dx/d*fs+i*.03,vy:dy/d*fs,life:200})}SFX.shot&&SFX.shot()}
       if(b.t>(b.hp<=b.maxHp/2?100:150)){b.state='aim';b.t=0;b.tx=Math.max(left,Math.min(right,P.x-b.w/2));SFX.squawk()}break;
     case'aim':b.x+=Math.sin(b.t)*.05;if(b.t>35){b.state='dive';b.t=0}break;
     case'dive':{const dx=b.tx-b.x,dy=gy-b.y;b.x+=Math.sign(dx)*Math.min(Math.abs(dx),.22*sp);b.y+=Math.min(dy,.22*sp);if(Math.abs(dy)<.05&&Math.abs(dx)<.1){b.state='rest';b.t=0;SFX.bump();G.shake=10}break}
@@ -625,6 +643,10 @@ function drawParts(){
     ctx.fillStyle=q.col;const s=Math.max(1,T/8|0);ctx.fillRect(x,y,s,s);
   }
   for(const s of shots){const x=Math.round((s.x-G.cam)*T),y=Math.round(s.y*T);
+    if(s.arrow){const a=Math.atan2(s.vy,s.vx),len=T*.9;ctx.save();ctx.translate(x,y);ctx.rotate(a);
+      ctx.fillStyle='#8a5a2b';ctx.fillRect(-len/2,-Math.max(1,T/16),len,Math.max(2,T/8));
+      ctx.fillStyle='#e8e8f0';ctx.beginPath();ctx.moveTo(len/2+T*.22,0);ctx.lineTo(len/2,-T*.12);ctx.lineTo(len/2,T*.12);ctx.fill();
+      ctx.fillStyle='#ff3fa4';ctx.fillRect(-len/2-T*.12,-T*.12,T*.2,T*.24);ctx.restore();continue}
     if(s.laser){const r=Math.max(3,T*.4|0);ctx.fillStyle='#ff5cf0';ctx.fillRect(x-r,y-r,r*2,r*2);ctx.fillStyle='#5cf2ff';ctx.fillRect(x-r/2,y-r/2,r,r);ctx.fillStyle='#fff';ctx.fillRect(x-1,y-1,2,2);continue}
     L.render.shot(ctx,x,y,T,G.t,false,s.vx>0)}
 }
@@ -650,6 +672,11 @@ function render(){
   else if(G.state!=='title'){drawEnts();drawBoss();drawPlayer();drawParts()}
   ctx.restore();
   if(G.state!=='title'&&G.state!=='cutscene')L.render.hud(ctx,L,{energy:P?P.energy:0,score:G.score,lives:G.lives,missiles:P?P.missiles:0,sword:P&&P.hasSword,ride:P&&P.ride,boss,t:G.t});
+  if(boss&&!boss.dead&&P&&P.bossW==='bow'&&G.state==='play'){ // arrow counter under the HUD
+    const T=L.tile,x=T*.4,y=T*1.25,sc=Math.max(1,T/12|0);
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(x-T*.15,y-T*.3,T*2.1,T*.6);
+    ctx.fillStyle='#8a5a2b';ctx.fillRect(x,y-1,T*.7,Math.max(2,T/10));ctx.fillStyle='#e8e8f0';ctx.fillRect(x+T*.7,y-T*.08,T*.15,T*.16+1);ctx.fillStyle='#ff3fa4';ctx.fillRect(x-T*.05,y-T*.1,T*.12,T*.2+1);
+    if(window.DX_PTEXT)DX_PTEXT(ctx,'x'+P.arrows,Math.round(x+T*1),Math.round(y-2.5*sc),sc,P.arrows?'#fff':'#ff6a6a')}
   if(G.state==='card')L.render.card(ctx,L,G.stT);
   if(G.warp)L.render.warpIn(ctx,L,G.warp.t);
 }

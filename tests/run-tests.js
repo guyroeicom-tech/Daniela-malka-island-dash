@@ -175,10 +175,37 @@ async function playLevel(page, index, limitMs = 150000) {
       let n = 0; const t0 = Date.now(); const iv = setInterval(() => { const P = DX_TEST.player, b = DX_TEST.boss;
         if (P) { P.inv = 60; P.energy = 100; }
         if (b && !b.dead) { dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'})); n++; }
-        if ((b && b.dead) || Date.now() - t0 > 15000) { clearInterval(iv); r({laser: P.laser, dead: !!(b && b.dead), maxHp: b && b.maxHp, presses: n}); } }, 150); }));
+        if ((b && b.dead) || Date.now() - t0 > 15000) { clearInterval(iv); r({laser: P.bossW === 'laser', dead: !!(b && b.dead), maxHp: b && b.maxHp, presses: n}); } }, 150); }));
     ok('1980 boss gives a laser missile', lz.laser === true, JSON.stringify(lz));
     ok('1980 boss has 3 hit points', lz.maxHp === 3, JSON.stringify(lz));
     ok('laser missiles kill the 1980 boss with X only', lz.dead, JSON.stringify(lz));
+    // 1990 boss: bow and arrows, easier bird
+    const bw = await page.evaluate(() => new Promise(r => { DX_TEST.start(1, null); DX_TEST.play();
+      const z = DX_TEST.ents.find(e => e.t === 'Z'); DX_TEST.player.x = z.x - 4;
+      let n = 0, info = null, maxFeathers = 0; const t0 = Date.now(); const iv = setInterval(() => { const P = DX_TEST.player, b = DX_TEST.boss;
+        if (P) { P.inv = 60; P.energy = 100; }
+        if (b && !info) info = {w: P.bossW, arrows: P.arrows, hp: b.maxHp};
+        if (b && !b.dead) { dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'})); n++; }
+        if ((b && b.dead) || Date.now() - t0 > 20000) { clearInterval(iv); r({...info, dead: !!(b && b.dead), presses: n, left: P.arrows}); } }, 200); }));
+    ok('1990 boss gives a bow with 10 arrows', bw.w === 'bow' && bw.arrows === 10, JSON.stringify(bw));
+    ok('1990 bird is easier: 5 hit points', bw.hp === 5, JSON.stringify(bw));
+    ok('arrows kill the 1990 boss with X only', bw.dead, JSON.stringify(bw));
+    const rf = await page.evaluate(() => new Promise(r => { DX_TEST.start(1, null); DX_TEST.play();
+      const z = DX_TEST.ents.find(e => e.t === 'Z'); DX_TEST.player.x = z.x - 4;
+      let shots = 0; const t0 = Date.now(); const iv = setInterval(() => { const P = DX_TEST.player, b = DX_TEST.boss; if (P) { P.inv = 60; P.energy = 100; }
+        if (b && P.arrows > 0 && shots === 0) { P.arrows = 0; P.refillT = 0; shots = 1; }
+        if ((b && shots && P.arrows === 6) || Date.now() - t0 > 12000) { clearInterval(iv); r({arrows: P.arrows, icon: document.getElementById('fire').textContent}); } }, 100); }));
+    ok('out of arrows → 6 more arrive', rf.arrows === 6, JSON.stringify(rf));
+    ok('weapon button shows bow and arrow count', rf.icon === '🏹6', JSON.stringify(rf));
+    // fairness: just standing still and pressing X, without god mode, beats each boss before losing a life
+    for (const [i, yr] of [[0, '1980'], [1, '1990']]) {
+      const fair = await page.evaluate(i => new Promise(r => { DX_TEST.start(i, null); DX_TEST.play(); const lives = DX_STATE.lives;
+        const z = DX_TEST.ents.find(e => e.t === 'Z'); DX_TEST.player.x = z.x - 4;
+        const t0 = Date.now(); const iv = setInterval(() => { const b = DX_TEST.boss, P = DX_TEST.player;
+          if (b && !b.dead && DX_STATE.state === 'play') { dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'})); }
+          if ((b && b.dead) || (P && P.dead) || DX_STATE.lives < lives || Date.now() - t0 > 30000) { clearInterval(iv); r({dead: !!(b && b.dead), died: !!(P && P.dead) || DX_STATE.lives < lives, energy: Math.round(P.energy), secs: Math.round((Date.now() - t0) / 1000)}); } }, 200); }), i);
+      ok(`${yr} boss can be beaten just by pressing X, without losing a life`, fair.dead && !fair.died, JSON.stringify(fair));
+    }
     // game over continues from the same decade
     const go = await page.evaluate(() => new Promise(r => { DX_TEST.start(1, null); DX_TEST.play(); DX_STATE.lives = 1; DX_TEST.player.inv = 0; DX_TEST.player.energy = 0.01;
       const t0 = Date.now(); const iv = setInterval(() => { if (DX_STATE.state === 'over' || Date.now() - t0 > 8000) { clearInterval(iv); r(DX_STATE.state); } }, 50); }));

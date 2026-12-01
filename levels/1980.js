@@ -114,7 +114,7 @@ DX.registerLevel({
   render:R,
   drain:100/(60*40),
   intro:'kidnap',outro:'portal',
-  boss:{hp:3,speed:1,shoot:false,laser:true,intro:'🦅 הציפור החוטפת!<br><small>קיבלת טיל לייזר ⚡ · X או הכפתור · 3 פגיעות והיא מחוסלת</small>'},
+  boss:{hp:3,speed:1,shoot:false,weapon:'laser',intro:'🦅 הציפור החוטפת!<br><small>קיבלת טיל לייזר ⚡ · X או הכפתור · 3 פגיעות והיא מחוסלת</small>'},
   music:{bpm:150,voice:'chip',
     lead:'E5 . G5 . C6 . G5 . A5 . G5 E5 . . D5 . E5 . G5 . C6 . D6 . E6 . D6 C6 . . . . A5 . C6 . A5 . G5 . E5 . G5 E5 . D5 C5 . D5 . E5 . G5 . E5 . D5 . . . . . . .',
     bass:'C3 . G3 . C3 . G3 . F2 . C3 . F2 . C3 . C3 . G3 . C3 . G3 . A2 . E3 . A2 . E3 . F2 . C3 . F2 . C3 . C3 . G3 . C3 . G3 . G2 . D3 . G2 . D3 . G2 . B2 . D3 . G2 .',

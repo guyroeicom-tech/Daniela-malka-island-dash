@@ -25,6 +25,7 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-acti
 #menu .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 #menu button{font:700 clamp(14px,3.2vmin,22px) 'Rubik',sans-serif;color:#fff;background:var(--btn);border:3px solid #fff;border-radius:12px;padding:.45em 1em;cursor:pointer}
 #menu button.go{background:var(--pink)}
+#menu button[hidden]{display:none}
 #menu button:disabled{opacity:.45;cursor:default}
 #menu button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #menu .hint{font-size:clamp(11px,2.4vmin,15px);color:#cfc6ef;direction:rtl;margin:0}
@@ -63,14 +64,15 @@ body.touch #controls{display:flex}
   <div id="menu" class="ov">
     <h1>DANIELA EXTREME</h1>
     <p class="sub">מסע בזמן להצלת פדרוס</p>
-    <div class="row"><button id="newGame" class="go" type="button">▶ התחלת המסע</button></div>
+    <div class="row"><button id="contBtn" class="go" type="button" hidden>▶ המשך</button><button id="newGame" class="go" type="button">▶ התחלת המסע</button></div>
+    <p class="hint" id="savedLbl">💾 העשורים נשמרים · בחרו מאיזה עשור לשחק:</p>
     <div class="row" id="decades"></div>
-    <p class="hint">חצים לזוז · רווח לקפוץ · Z חרב · X טיל · P השהיה</p>
+    <p class="hint">חצים לזוז · רווח לקפוץ · X נשק · P השהיה</p>
   </div>
 </div>
 <div id="controls">
   <div class="grp"><button id="left" aria-label="שמאלה">◀</button><button id="right" aria-label="ימינה">▶</button></div>
-  <div class="grp"><div class="col"><button id="sword" class="sm" aria-label="חרב">🗡️</button><button id="fire" class="sm" aria-label="טיל">🚀</button></div><button id="jump" aria-label="קפיצה">▲</button></div>
+  <div class="grp"><button id="fire" aria-label="נשק">🗡️</button><button id="jump" aria-label="קפיצה">▲</button></div>
 </div>
 <div id="bar"><button id="pauseBtn" type="button">⏸ השהיה</button><button id="soundBtn" type="button">🔈 הפעלת צליל</button></div>
 <script src="js/sprites.js"></script>

@@ -150,12 +150,12 @@ async function playLevel(page, index, limitMs = 150000) {
       const P = DX_TEST.player; P.hasSword = true; P.face = 1;
       const e = DX_TEST.ents.find(e => e.t === 's' && e.alive);
       e.x = P.x + P.w + .3; e.y = P.y + P.h - e.h; e.vx = 0;
-      dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyZ'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyZ'}));
+      dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'}));
       return !e.alive;
     });
-    ok('Z swings the sword and kills an enemy in front', sw);
+    ok('X with an enemy close swings the sword and kills it', sw);
     const ms = await page.evaluate(() => { const P = DX_TEST.player; P.missiles = 3; dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'})); return P.missiles; });
-    ok('X fires a missile (ammo 3→2)', ms === 2);
+    ok('X with nobody close fires a missile (ammo 3→2)', ms === 2);
     await page.waitForTimeout(500); // let the sword swing finish
     // getting hurt from behind pushes forward (old bug)
     const kb = await page.evaluate(() => new Promise(r => { const P = DX_TEST.player; P.inv = 0; P.face = 1; const x = P.x;
@@ -167,7 +167,40 @@ async function playLevel(page, index, limitMs = 150000) {
       const iv = setInterval(() => { if (DX_STATE.state === 'play' && !DX_TEST.player.dead && DX_STATE.lives === l - 1) { clearInterval(iv); r(true); } }, 50);
       setTimeout(() => { clearInterval(iv); r(false); }, 5000); }));
     ok('running out of energy costs a life and respawns', lives);
+    ok('only one weapon button on screen', (await page.$$('#controls button')).length === 4 && !(await page.$('#sword')));
+    // 1980 boss: laser missile, 3 hits
+    await page.waitForTimeout(3000);
+    const lz = await page.evaluate(() => new Promise(r => { DX_TEST.start(0, null); DX_TEST.play();
+      const z = DX_TEST.ents.find(e => e.t === 'Z'); DX_TEST.player.x = z.x - 4;
+      let n = 0; const t0 = Date.now(); const iv = setInterval(() => { const P = DX_TEST.player, b = DX_TEST.boss;
+        if (P) { P.inv = 60; P.energy = 100; }
+        if (b && !b.dead) { dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'})); n++; }
+        if ((b && b.dead) || Date.now() - t0 > 15000) { clearInterval(iv); r({laser: P.laser, dead: !!(b && b.dead), maxHp: b && b.maxHp, presses: n}); } }, 150); }));
+    ok('1980 boss gives a laser missile', lz.laser === true, JSON.stringify(lz));
+    ok('1980 boss has 3 hit points', lz.maxHp === 3, JSON.stringify(lz));
+    ok('laser missiles kill the 1980 boss with X only', lz.dead, JSON.stringify(lz));
+    // game over continues from the same decade
+    const go = await page.evaluate(() => new Promise(r => { DX_TEST.start(1, null); DX_TEST.play(); DX_STATE.lives = 1; DX_TEST.player.inv = 0; DX_TEST.player.energy = 0.01;
+      const t0 = Date.now(); const iv = setInterval(() => { if (DX_STATE.state === 'over' || Date.now() - t0 > 8000) { clearInterval(iv); r(DX_STATE.state); } }, 50); }));
+    ok('losing all lives in 1990 shows game over', go === 'over', go);
+    await page.waitForTimeout(1000); await page.keyboard.press('Space'); await page.waitForTimeout(300);
+    const cont = await page.evaluate(() => ({s: DX_STATE.state, i: DX_STATE.levelIndex, lives: DX_STATE.lives}));
+    ok('after game over in 1990 you continue from 1990 with 3 lives', cont.i === 1 && cont.lives === 3 && (cont.s === 'card' || cont.s === 'play'), JSON.stringify(cont));
     ok('no JS errors on desktop', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+
+  // ---------- 2b. locked until finished ----------
+  console.log('\n[2b] Decade save: unlocked only after finishing');
+  {
+    const {page, ctx} = await open(browser, {viewport: {width: 1280, height: 720}});
+    const st = await page.evaluate(() => [...document.querySelectorAll('#decades button')].map(b => b.disabled));
+    ok('fresh save: 1980 open, later decades locked', st[0] === false && st.slice(1).every(d => d), JSON.stringify(st));
+    ok('fresh save: no "continue" button', !(await page.isVisible('#contBtn')));
+    await page.evaluate(() => { DX_TEST.start(1, null); DX_TEST.play(); });
+    await page.waitForTimeout(300);
+    const sv = await page.evaluate(() => JSON.parse(localStorage.getItem('dx-time-travel') || '{"unlocked":[]}'));
+    ok('just entering 1990 does not save it', !sv.unlocked.includes('1990'), JSON.stringify(sv));
     await ctx.close();
   }
 
@@ -200,7 +233,15 @@ async function playLevel(page, index, limitMs = 150000) {
       }
     }
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dx-time-travel') || '{}'));
-    ok('progress saved: every decade unlocked', ids.every(id => (saved.unlocked || []).includes(id)), JSON.stringify(saved));
+    ok('progress saved: every decade finished and the next one unlocked', ids.every(id => (saved.done || []).includes(id)) && ids.slice(1).every(id => saved.unlocked.includes(id)), JSON.stringify(saved));
+    ok('best score saved per decade', ids.every(id => saved.bestBy && saved.bestBy[id] > 0), JSON.stringify(saved));
+    await page.reload(); await page.waitForFunction(() => DX_STATE.state === 'title');
+    ok('after reload: menu offers "continue from ' + ids[ids.length - 1] + '"', await page.isVisible('#contBtn') && (await page.textContent('#contBtn')).includes(ids[ids.length - 1]));
+    ok('after reload: every saved decade can be picked (incl. 1980)', await page.evaluate(n => [...document.querySelectorAll('#decades button')].filter(b => !b.disabled).length === n, ids.length));
+    await page.click('#decades button >> nth=0'); await page.waitForTimeout(300);
+    ok('picking 1980 from the menu replays the 80s', await page.evaluate(() => DX_STATE.levelIndex === 0 && DX_STATE.state === 'card'));
+    await page.evaluate(() => document.getElementById('menu').hidden = false); await page.click('#contBtn'); await page.waitForTimeout(300);
+    ok('continue button starts the latest decade', await page.evaluate(n => DX_STATE.levelIndex === n && DX_STATE.state === 'card', ids.length - 1));
     ok('no JS errors during play-throughs', errors.length === 0, errors.join(' | '));
     await ctx.close();
   }
@@ -216,11 +257,11 @@ async function playLevel(page, index, limitMs = 150000) {
     ok('tap through intro and card into play', await page.evaluate(() => DX_STATE.state === 'play'));
     ok('touch controls visible', await page.isVisible('#controls'));
     const vp = page.viewportSize();
-    const boxes = await page.evaluate(() => ['left', 'right', 'jump', 'sword', 'fire', 'pauseBtn', 'stage'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return {id, x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width}; }));
+    const boxes = await page.evaluate(() => ['left', 'right', 'jump', 'fire', 'pauseBtn', 'stage'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return {id, x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width}; }));
     const off = boxes.filter(b => b.x < -1 || b.y < -1 || b.r > vp.width + 1 || b.b > vp.height + 1);
     ok('all buttons and game fully on screen', off.length === 0, JSON.stringify(off));
-    const small = boxes.filter(b => ['left', 'right', 'jump'].includes(b.id) && b.w < 56);
-    ok('main buttons at least 56px', small.length === 0, JSON.stringify(small));
+    const small = boxes.filter(b => ['left', 'right', 'jump', 'fire'].includes(b.id) && b.w < 56);
+    ok('main buttons (incl. weapon) at least 56px', small.length === 0, JSON.stringify(small));
     const st = boxes.find(b => b.id === 'stage');
     ok('game uses most of the screen width or height', st.w > vp.width * .55 || (st.b - st.y) > vp.height * .5, JSON.stringify(st));
     const over = (a, b) => a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y;
@@ -232,6 +273,10 @@ async function playLevel(page, index, limitMs = 150000) {
     await page.tap('#jump'); await page.waitForTimeout(120);
     ok('▲ jumps', await page.evaluate(() => !DX_TEST.player.onGround));
     if (SHOTS) { await page.waitForTimeout(500); await page.screenshot({path: `${shotDir}/${dev.replace(/ /g, '_')}.png`}); }
+    await page.waitForTimeout(700);
+    await page.evaluate(() => { const P = DX_TEST.player; P.missiles = 2; P.hasSword = false; });
+    await page.tap('#fire'); await page.waitForTimeout(100);
+    ok('weapon button fires', await page.evaluate(() => DX_TEST.player.missiles === 1));
     await page.tap('#pauseBtn');
     ok('pause button works on phone', await page.evaluate(() => DX_STATE.state === 'paused'));
     ok('no JS errors on ' + dev, errors.length === 0, errors.join(' | '));

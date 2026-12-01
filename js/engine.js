@@ -29,8 +29,8 @@ addEventListener('resize',fit);addEventListener('orientationchange',()=>setTimeo
 
 /* =============== save =============== */
 const SAVE_KEY='dx-time-travel';
-let save={unlocked:[],best:0};
-try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&Array.isArray(s.unlocked))save=s}catch(e){}
+let save={unlocked:[],best:0,bestBy:{}}; // per-decade save: unlocked decades + best score in each
+try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&Array.isArray(s.unlocked)){save=s;save.bestBy=s.bestBy||{}}}catch(e){}
 function persist(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(save))}catch(e){}}
 
 /* =============== audio =============== */
@@ -69,6 +69,7 @@ function noise(dur,vol,when,hp=1000,dest){
   g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f);f.connect(g);g.connect(dest||master);s.start(t);s.stop(t+dur+.03);
 }
 const SFX={
+  laser:()=>{tone(1400,.18,'sawtooth',.06,0,300);tone(2100,.12,'square',.03,0,600)},
   jump:()=>tone(330,.15,'square',.09,0,700),
   fruit:()=>{tone(988,.07);if(live())tone(1319,.1,'square',.1,AC.currentTime+.06)},
   hit:()=>{tone(200,.25,'sawtooth',.15,0,70);noise(.12,.15,0,400)},
@@ -122,8 +123,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyM'){setMuted(!muted);return}
   if(e.code==='KeyP'||e.code==='Escape'||(e.code==='Enter'&&(G.state==='play'||G.state==='paused'))){togglePause();return}
   if(G.state==='play'){
-    if(e.code==='KeyX'||e.code==='KeyJ')fireMissile();
-    if(e.code==='KeyZ'||e.code==='KeyK'||e.code==='KeyC')swingSword();
+    if(['KeyX','KeyJ','KeyZ','KeyK','KeyC'].includes(e.code))attack(); // one weapon key: X (others kept as aliases)
   }
 });
 addEventListener('keyup',e=>{keys[e.code]=false});
@@ -131,7 +131,7 @@ addEventListener('blur',()=>{for(const k in keys)keys[k]=false;if(G.state==='pla
 const TOUCHKEY={left:'ArrowLeft',right:'ArrowRight',jump:'Space'};
 document.querySelectorAll('#controls button').forEach(b=>{
   const on=e=>{e.preventDefault();b.classList.add('down');try{b.setPointerCapture(e.pointerId)}catch(_){}
-    anyPress=true;if(b.id==='fire')fireMissile();else if(b.id==='sword')swingSword();else{keys[TOUCHKEY[b.id]]=true;if(b.id==='jump')jumpTap=true}};
+    anyPress=true;if(b.id==='fire')attack();else{keys[TOUCHKEY[b.id]]=true;if(b.id==='jump')jumpTap=true}};
   const off=()=>{b.classList.remove('down');if(TOUCHKEY[b.id])keys[TOUCHKEY[b.id]]=false};
   b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('lostpointercapture',off);
   b.addEventListener('contextmenu',e=>e.preventDefault());
@@ -226,7 +226,7 @@ function startLevel(index,opts={}){
   ents=[];
   raw.forEach((r,y)=>r.split('').forEach((c,x)=>{if(ENT_CHARS.includes(c))ents.push(makeEnt(c,x,y))}));
   if(!opts.keepCheckpoint)checkpoint=null;
-  if(!save.unlocked.includes(L.id)){save.unlocked.push(L.id);persist()}
+  if(!opts.keepCheckpoint)G.scoreAtStart=G.score;
   spawnPlayer();
   shots=[];eshots=[];parts=[];boss=null;G.camLock=null;
   G.cam=Math.max(0,Math.min(cols-VIEW_COLS,P.x-6));
@@ -271,8 +271,10 @@ function hideMsg(){msgEl.hidden=true;msgT=0}
 function showCap(text){capEl.textContent=text;capEl.hidden=false}
 function hideCap(){capEl.hidden=true}
 function updButtons(){
-  const sw=$('sword'),fi=$('fire');
-  if(sw)sw.classList.toggle('off',!(P&&P.hasSword));if(fi)fi.classList.toggle('off',!(P&&P.missiles>0));
+  const fi=$('fire');if(!fi||!P)return;
+  const has=(boss&&!boss.dead&&P.laser)||P.hasSword||P.missiles>0;
+  fi.classList.toggle('off',!has);
+  const ic=(boss&&!boss.dead&&P.laser)?'⚡':P.missiles>0?'🚀':'🗡️';if(fi.textContent!==ic)fi.textContent=ic;
 }
 
 /* =============== player =============== */
@@ -324,6 +326,24 @@ function moveBody(b,noWall){
     if(land(b.x+.05)||land(b.x+b.w-.05)){b.y=top-b.h;b.vy=0;b.onGround=true}}
   else if(solid(b.x+.05,b.y)||solid(b.x+b.w-.05,b.y)){b.y=Math.floor(b.y)+1;b.vy=0}
 }
+/* One weapon button: laser during a boss fight (if the decade gives one), sword when an enemy is close, otherwise missiles, otherwise sword. */
+function weapon(){
+  if(boss&&!boss.dead&&P.laser)return'laser';
+  if(P.hasSword){const hb={x:P.face>0?P.x+P.w-.1:P.x-1.8,y:P.y,w:1.9,h:P.h};
+    if(ents.some(e=>e.alive&&(e.kind==='enemy'||e.kind==='rock')&&overlap(hb,e)))return'sword'}
+  if(P.missiles>0)return'missile';
+  if(P.hasSword)return'sword';
+  return null;
+}
+function attack(){
+  if(G.state!=='play'||P.dead)return;
+  const w=weapon();
+  if(w==='laser')fireLaser();else if(w==='missile')fireMissile();else if(w==='sword')swingSword();else tone(160,.06,'square',.05);
+}
+function fireLaser(){
+  if(P.laserCd>0)return;P.laserCd=18;SFX.laser();
+  shots.push({laser:true,x:P.x+P.w/2,y:P.y+.5,w:.5,h:.5,vx:P.face*.3,vy:-.2,life:120});
+}
 function fireMissile(){
   if(G.state!=='play'||P.dead)return;
   if(P.missiles<=0){tone(160,.06,'square',.05);return}
@@ -367,8 +387,8 @@ function updateEnts(){
       case'ride':if(!P.ride){e.alive=false;P.ride=e.ride;G.score+=300;SFX.power();showMsg(e.ride==='board'?'🛹 סקייטבורד! מהיר ומגן מפגיעה אחת':'☁️ ענן מרחף! החזיקו קפיצה כדי לרחף',110)}break;
       case'item':e.alive=false;G.score+=200;SFX.power();
         if(e.item==='skates'){P.skatesT=60*8;showMsg('⛸️ סקייטים! 8 שניות של מהירות',90)}
-        if(e.item==='sword'){P.hasSword=true;showMsg('🗡️ חרב! Z או הכפתור הסגול',110)}
-        if(e.item==='missiles'){P.missiles+=5;showMsg('🚀 5 טילים! X או הכפתור הטורקיז',110)}
+        if(e.item==='sword'){P.hasSword=true;showMsg('🗡️ חרב! X או כפתור הנשק',110)}
+        if(e.item==='missiles'){P.missiles+=5;showMsg('🚀 5 טילים! X או כפתור הנשק',110)}
         updButtons();break;
       case'cp':if(!e.lit){e.lit=true;checkpoint={x:e.x};SFX.power();showMsg('🚩 נקודת שמירה',60)}break;
       case'goal':levelComplete();break;
@@ -377,7 +397,14 @@ function updateEnts(){
     if(e.cool>0)e.cool--;
   }
   for(const e of ents)if(e.cool>0)e.cool--;
-  for(const s of shots){s.x+=s.vx;s.life--;if(solid(s.x+s.w/2,s.y))s.life=0;if(boss&&!boss.dead&&s.life>0&&overlap(s,boss)){hitBoss(1);s.life=0}}
+  if(P.laserCd>0)P.laserCd--;
+  for(const s of shots){
+    if(s.laser){ // homing laser missile: steers toward the boss
+      if(boss&&!boss.dead){const dx=boss.x+boss.w/2-s.x,dy=boss.y+boss.h/2-s.y,d=Math.hypot(dx,dy)||1;s.vx+=(dx/d*.34-s.vx)*.12;s.vy+=(dy/d*.34-s.vy)*.12}
+      s.x+=s.vx;s.y+=s.vy;s.life--;if(s.life%3===0)parts.push({x:s.x,y:s.y,vx:0,vy:0,life:16,col:s.life%2?'#ff5cf0':'#5cf2ff',g:0});
+      if(boss&&!boss.dead&&overlap(s,boss)){boss.inv=0;hitBoss(1);s.life=0;burst(s.x,s.y,['#fff','#ff5cf0','#5cf2ff'],8)}
+      continue}
+    s.x+=s.vx;s.life--;if(solid(s.x+s.w/2,s.y))s.life=0;if(boss&&!boss.dead&&s.life>0&&overlap(s,boss)){hitBoss(1);s.life=0}}
   shots=shots.filter(s=>s.life>0);
   // boss arena trigger
   const z=ents.find(e=>e.kind==='boss'&&e.alive);
@@ -388,7 +415,9 @@ function updateEnts(){
 function startBoss(z){
   G.camLock=Math.max(0,Math.min(cols-VIEW_COLS,Math.floor(z.x)-8));
   const B=L.boss;boss={x:G.camLock+11,y:1,w:2.4,h:1.8,hp:B.hp,maxHp:B.hp,state:'hover',t:0,inv:0,dead:false,deadT:0,dir:-1,speed:B.speed||1,shoot:!!B.shoot,name:B.name};
-  playSong(L.bossMusic||L.music);SFX.squawk();showMsg(B.intro||'הציפור החוטפת!',120);
+  playSong(L.bossMusic||L.music);SFX.squawk();
+  if(B.laser){P.laser=true;P.laserCd=0}
+  showMsg(B.intro||'הציפור החוטפת!',150);updButtons();
 }
 function groundUnder(x){for(let y=0;y<ROWS;y++)if(solid(x,y))return y;return ROWS}
 function updateBoss(){
@@ -418,7 +447,7 @@ function updateBoss(){
 function hitBoss(n){
   const b=boss;if(!b||b.dead||b.inv>0)return;b.hp-=n;b.inv=30;SFX.boss();G.shake=6;
   if(b.state==='rest'){b.state='rise';b.t=0}
-  if(b.hp<=0){b.dead=true;b.deadT=0;G.score+=3000;eshots=[];SFX.squawk()}
+  if(b.hp<=0){b.dead=true;b.deadT=0;G.score+=3000;eshots=[];SFX.squawk();updButtons()}
 }
 
 /* =============== flow =============== */
@@ -426,11 +455,16 @@ function levelComplete(){
   if(G.state!=='play')return;
   G.state='clear';G.stT=0;playSong(null);SFX.clear();
   G.score+=Math.round(P.energy)*20;
-  if(G.score>save.best){save.best=G.score;persist()}
+  if(G.score>save.best)save.best=G.score;
+  const got=G.score-(G.scoreAtStart||0);if(got>(save.bestBy[L.id]||0))save.bestBy[L.id]=got;persist();
   const nextL=DX.levels[G.levelIndex+1];
-  if(nextL&&!save.unlocked.includes(nextL.id)){save.unlocked.push(nextL.id);persist()}
+  save.done=save.done||[];if(!save.done.includes(L.id))save.done.push(L.id);
+  if(nextL&&!save.unlocked.includes(nextL.id))save.unlocked.push(nextL.id);
+  persist();
 }
-function gameOver(){G.state='over';G.stT=0;playSong(null);showMsg('המשחק נגמר<br>ניקוד: '+G.score+'<br><small>לחצו על מקש או על המסך כדי לחזור לתפריט</small>')}
+function gameOver(){G.state='over';G.stT=0;playSong(null);
+  showMsg('המשחק נגמר<br>ניקוד: '+G.score+'<br><small>לחצו כדי להמשיך מ-'+L.year+' עם 3 חיים · Esc לתפריט</small>')}
+function continueFrom(i){initAudio();G.score=0;G.lives=3;startLevel(i)}
 function togglePause(){
   if(G.state==='play'){G.state='paused';if(musicBus)musicBus.gain.value=.12;tone(660,.08);showMsg('⏸ השהיה<br><small>P / Enter או הכפתור כדי להמשיך</small>');pauseBtn.textContent='▶ המשך'}
   else if(G.state==='paused'){G.state='play';if(musicBus)musicBus.gain.value=.5;tone(880,.08);hideMsg();pauseBtn.textContent='⏸ השהיה';for(const k in keys)keys[k]=false}
@@ -438,8 +472,11 @@ function togglePause(){
 function showMenu(){
   G.state='title';G.stT=0;hideMsg();hideCap();skipEl.hidden=true;menuEl.hidden=false;playSong(null);
   const box=$('decades');box.innerHTML='';
-  DX.levels.forEach((l,i)=>{const b=document.createElement('button');b.type='button';const open=save.unlocked.includes(l.id);
-    b.textContent=(open?'':'🔒 ')+l.year;b.disabled=!open;b.title=l.name;b.addEventListener('click',()=>{initAudio();startLevel(i)});box.appendChild(b)});
+  DX.levels.forEach((l,i)=>{const b=document.createElement('button');b.type='button';const open=i===0||save.unlocked.includes(l.id),done=(save.done||[]).includes(l.id);
+    const best=save.bestBy[l.id];b.textContent=(open?'':'🔒 ')+l.year+(done?' ✓':'')+(best?' ⭐'+best.toLocaleString('en-US'):'');b.disabled=!open;b.title=l.name;b.addEventListener('click',()=>continueFrom(i));box.appendChild(b)});
+  const far=DX.levels.reduce((m,l,i)=>i>0&&save.unlocked.includes(l.id)?i:m,0),cb=$('contBtn'),ng=$('newGame');
+  cb.hidden=far===0;cb.textContent='▶ המשך מ-'+DX.levels[far].year;cb.onclick=()=>continueFrom(far);
+  ng.classList.toggle('go',far===0);ng.textContent=far===0?'▶ התחלת המסע':'⟲ מסע חדש מההתחלה';
   if(!L)startLevel(0,{});G.state='title';menuEl.hidden=false;hideMsg();
 }
 $('newGame').addEventListener('click',()=>{initAudio();G.score=0;G.lives=3;startLevel(0,{cutscene:DX.levels[0].intro||null})});
@@ -507,7 +544,8 @@ function update(){
       if(G.stT===40)showMsg('שלב '+L.year+' הושלם! 🎉<br><small>בונוס אנרגיה: '+Math.round(P.energy)*20+'</small>',110);
       if(G.stT>160){if(L.boss&&L.outro){hideMsg();startCutscene(L.outro)}else warpToNext()}
       return;
-    case'over':case'tbc':if(pressed&&G.stT>50){G.score=0;G.lives=3;showMenu()}return;
+    case'over':if(G.stT>50&&keys.Escape){G.score=0;G.lives=3;showMenu()}else if(pressed&&G.stT>50)continueFrom(G.levelIndex);return;
+    case'tbc':if(pressed&&G.stT>50){G.score=0;G.lives=3;showMenu()}return;
   }
   updatePlayer();updateEnts();if(boss)updateBoss();updateParts();
   if(G.camLock!==null)G.cam+=(G.camLock-G.cam)*.1;
@@ -586,7 +624,9 @@ function drawParts(){
     if(q.ride){L.render.ride(ctx,q.ride,x,y,T,G.t,1,q.life/80);continue}
     ctx.fillStyle=q.col;const s=Math.max(1,T/8|0);ctx.fillRect(x,y,s,s);
   }
-  for(const s of shots)L.render.shot(ctx,Math.round((s.x-G.cam)*T),Math.round(s.y*T),T,G.t,false,s.vx>0);
+  for(const s of shots){const x=Math.round((s.x-G.cam)*T),y=Math.round(s.y*T);
+    if(s.laser){const r=Math.max(3,T*.4|0);ctx.fillStyle='#ff5cf0';ctx.fillRect(x-r,y-r,r*2,r*2);ctx.fillStyle='#5cf2ff';ctx.fillRect(x-r/2,y-r/2,r,r);ctx.fillStyle='#fff';ctx.fillRect(x-1,y-1,2,2);continue}
+    L.render.shot(ctx,x,y,T,G.t,false,s.vx>0)}
 }
 function drawCutscene(){
   const a=cut.c.actors(cut.t),T=L.tile,t=G.t;

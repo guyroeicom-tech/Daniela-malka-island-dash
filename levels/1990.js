@@ -6,14 +6,15 @@
    ===================================================================== */
 (()=>{
 const R80=window.DX_R80,ptext=window.DX_PTEXT;
-const W=384,H=216;
+let W=384;const H=216; // W shrinks when zoomed in on a phone
 function grad(ctx,y0,y1,stops){const g=ctx.createLinearGradient(0,y0,0,y1);stops.forEach(([o,c])=>g.addColorStop(o,c));return g}
 const R={
+  resize(w){W=w},
   skin:'#ffd3a8',pants:'#4a3324',shoes:'#22160c',
   sky(ctx,L,cam,t){
     ctx.fillStyle=grad(ctx,0,H,[[0,'#241a5c'],[.45,'#7b3fa0'],[.75,'#ff7a8a'],[1,'#ffc27a']]);ctx.fillRect(0,0,W,H);
     // sun with 90s stripes
-    const sx=290-cam*24*.03,sy=78;ctx.fillStyle=grad(ctx,sy-34,sy+34,[[0,'#fff27a'],[1,'#ff5fa2']]);ctx.beginPath();ctx.arc(sx,sy,34,0,7);ctx.fill();
+    const sx=W*.755-cam*24*.03,sy=78;ctx.fillStyle=grad(ctx,sy-34,sy+34,[[0,'#fff27a'],[1,'#ff5fa2']]);ctx.beginPath();ctx.arc(sx,sy,34,0,7);ctx.fill();
     ctx.fillStyle='#ff7a8a';for(let i=0;i<5;i++)ctx.fillRect(sx-36,sy+6+i*6,72,2+i*.6);
     // twinkling stars
     ctx.fillStyle='rgba(255,255,255,.8)';for(let i=0;i<24;i++){const x=((i*53-cam*24*.05)%W+W)%W,y=(i*29)%70;if((t>>4)%5!==i%5)ctx.fillRect(x,y,1,1)}
@@ -92,19 +93,20 @@ const R={
   heart(ctx,x,y,T){ctx.fillStyle='#ff5fa2';ctx.beginPath();ctx.arc(x-3,y+2,3.2,0,7);ctx.arc(x+3,y+2,3.2,0,7);ctx.moveTo(x-6,y+3);ctx.lineTo(x,y+9);ctx.lineTo(x+6,y+3);ctx.fill()},
   text(ctx,s,x,y,T,col){ptext(ctx,s,x-3,y,3,col)},
   hud(ctx,L,h){
-    ctx.fillStyle=grad(ctx,0,22,[[0,'rgba(20,10,40,.85)'],[1,'rgba(20,10,40,.55)']]);ctx.fillRect(0,0,W,22);
+    const nr=W<384,hb=nr?36:22; // zoomed-in phone view: two HUD rows
+    ctx.fillStyle=grad(ctx,0,hb,[[0,'rgba(20,10,40,.85)'],[1,'rgba(20,10,40,.55)']]);ctx.fillRect(0,0,W,hb);
     // energy bar with gradient
     ctx.fillStyle='#000';ctx.fillRect(6,6,104,10);
     const e=Math.max(0,h.energy)/100,low=e<.25&&(h.t>>3)%2;
     ctx.fillStyle=grad(ctx,6,16,low?[[0,'#ffd23f'],[1,'#ff3b3b']]:[[0,'#9dff9a'],[1,'#1fae4a']]);ctx.fillRect(8,8,100*e,6);
     ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(6.5,6.5,103,9);
     for(let i=0;i<Math.min(5,h.lives);i++)R.heart(ctx,124+i*13,6,24);
-    let ix=196;
-    if(h.ride){R.ride(ctx,h.ride,ix+9,19,24,0,.6);ix+=24}
-    if(h.missiles>0){R.shot(ctx,ix,8,24,0,false,true);ptext(ctx,h.missiles,ix+14,6,2,'#fff');ix+=30}
-    if(h.sword){ctx.fillStyle='#ddd';ctx.fillRect(ix+4,3,3,13);ctx.fillStyle='#ffd23f';ctx.fillRect(ix,13,11,2)}
-    const s=String(h.score).padStart(7,'0');ptext(ctx,s,W-6-s.length*8+2,6,2,'#fff');
-    if(h.boss&&!h.boss.dead){ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(112,200,160,10);ctx.fillStyle=grad(ctx,202,208,[[0,'#ff8a6b'],[1,'#b3102a']]);ctx.fillRect(114,202,156*h.boss.hp/h.boss.maxHp,6)}
+    let ix=nr?6:196;const iy=nr?16:0;
+    if(h.ride){R.ride(ctx,h.ride,ix+9,19+iy,24,0,.6);ix+=24}
+    if(h.missiles>0){R.shot(ctx,ix,8+iy,24,0,false,true);ptext(ctx,h.missiles,ix+14,6+iy,2,'#fff');ix+=30}
+    if(h.sword){ctx.fillStyle='#ddd';ctx.fillRect(ix+4,3+iy,3,13);ctx.fillStyle='#ffd23f';ctx.fillRect(ix,13+iy,11,2)}
+    const s=String(h.score).padStart(7,'0');ptext(ctx,s,W-6-s.length*8+2,nr?22:6,2,'#fff');
+    if(h.boss&&!h.boss.dead){ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(W/2-80,200,160,10);ctx.fillStyle=grad(ctx,202,208,[[0,'#ff8a6b'],[1,'#b3102a']]);ctx.fillRect(W/2-78,202,156*h.boss.hp/h.boss.maxHp,6)}
   },
   card(ctx,L,t){
     const k=Math.min(1,t/20);ctx.fillStyle=`rgba(15,5,35,${.85*k})`;ctx.fillRect(0,0,W,H);
@@ -123,7 +125,7 @@ const R={
 DX.registerLevel({
   id:'1990',year:1990,
   name:'1990 · חוף השקיעה',tagline:'חרב, ענן מרחף וציפור שיורה נוצות',
-  res:[W,H],tile:24,
+  res:[384,H],tile:24,
   sprites:{smooth:true,heroHeight:1.75,shade:true},
   birdColors:{body:'#2f6fd6',belly:'#9fd4ff',wing:'#1a3f8c',dark:'#0c1a40',beak:'#ffb000',beakD:'#c06000'},
   bossColors:{body:'#1a1a2e',belly:'#7b3fa0',wing:'#3a1d5c',dark:'#000000',beak:'#ffd23f',beakD:'#ff8a1a'},

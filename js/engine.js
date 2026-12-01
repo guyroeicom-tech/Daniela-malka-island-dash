@@ -5,7 +5,9 @@
 (()=>{
 'use strict';
 const ROWS=9;                                  // every decade is 9 tiles tall and 16 tiles wide on screen
-const VIEW_COLS=16;
+let levelReady=false; // set once the first level is built (fit() runs before that)
+let VIEW_COLS=16; // columns of tiles visible; 16 normally, fewer on a phone held upright so everything is bigger
+const camOff=()=>VIEW_COLS>=16?6:VIEW_COLS*.33; // how far from the left edge the camera keeps Daniela
 const DX=window.DX={levels:[],registerLevel(l){DX.levels.push(l);DX.levels.sort((a,b)=>a.year-b.year)}};
 
 /* =============== DOM =============== */
@@ -20,10 +22,20 @@ addEventListener('touchstart',()=>{if(!document.body.classList.contains('touch')
 function fit(){
   const touch=document.body.classList.contains('touch'),land=innerWidth>innerHeight;
   let aw=innerWidth-16,ah=innerHeight-60;
-  if(touch&&!land)ah=innerHeight-60-Math.min(260,innerWidth*.55);
+  if(touch&&!land)ah=innerHeight-60-Math.min(230,innerWidth*.5);
   if(touch&&land)ah=innerHeight-12;
-  const w=Math.max(240,Math.floor(Math.min(aw,ah*16/9)));
-  stage.style.width=w+'px';stage.style.height=Math.round(w*9/16)+'px';
+  // phone upright: zoom in (fewer columns) so the game fills the free height
+  const want=touch&&!land?Math.max(9,Math.min(16,Math.floor(9*aw/ah))):16;
+  if(want!==VIEW_COLS){VIEW_COLS=want;if(levelReady)applyView()}
+  const ar=VIEW_COLS/9;
+  const w=Math.max(200,Math.floor(Math.min(aw,ah*ar)));
+  stage.style.width=w+'px';stage.style.height=Math.round(w/ar)+'px';
+}
+function applyView(){ // resize the canvas to the current number of columns
+  if(!L)return;
+  canvas.width=L.tile*VIEW_COLS;canvas.height=L.res[1];ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+  if(L.render.resize)L.render.resize(canvas.width,canvas.height);
+  if(G.camLock===null&&P)G.cam=Math.max(0,Math.min(cols-VIEW_COLS,P.x-camOff()));
 }
 addEventListener('resize',fit);addEventListener('orientationchange',()=>setTimeout(fit,150));fit();
 
@@ -220,7 +232,9 @@ function buildMap(level){
 }
 function startLevel(index,opts={}){
   G.levelIndex=index;L=G.level=DX.levels[index];
-  canvas.width=L.res[0];canvas.height=L.res[1];ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+  canvas.width=L.tile*VIEW_COLS;canvas.height=L.res[1];ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+  if(L.render.resize)L.render.resize(canvas.width,canvas.height);
+  levelReady=true;
   S=buildSprites(L);
   const raw=buildMap(L);cols=raw[0].length;
   map=raw.map(r=>r.split('').map(c=>c==='#'||c==='='?c:'.'));
@@ -230,8 +244,8 @@ function startLevel(index,opts={}){
   if(!opts.keepCheckpoint)G.scoreAtStart=G.score;
   spawnPlayer();
   shots=[];eshots=[];parts=[];boss=null;G.camLock=null;
-  G.cam=Math.max(0,Math.min(cols-VIEW_COLS,P.x-6));
-  hideMsg();hideCap();menuEl.hidden=true;
+  G.cam=Math.max(0,Math.min(cols-VIEW_COLS,P.x-camOff()));
+  hideMsg();hideCap();menuEl.hidden=true;skipEl.hidden=true;
   updButtons();
   if(opts.cutscene){startCutscene(opts.cutscene)}
   else{G.state='card';G.stT=0;playSong(null)}
@@ -431,9 +445,10 @@ function updateEnts(){
 }
 
 /* =============== bosses =============== */
+const bossTop=()=>VIEW_COLS<16?1.8:1; // keep the bird below the taller phone HUD
 function startBoss(z){
-  G.camLock=Math.max(0,Math.min(cols-VIEW_COLS,Math.floor(z.x)-8));
-  const B=L.boss;boss={x:G.camLock+11,y:1,w:2.4,h:1.8,hp:B.hp,maxHp:B.hp,state:'hover',t:0,inv:0,dead:false,deadT:0,dir:-1,speed:B.speed||1,shoot:!!B.shoot,name:B.name};
+  G.camLock=Math.max(0,Math.min(cols-VIEW_COLS,Math.floor(z.x)-Math.min(8,Math.floor(VIEW_COLS/2))));
+  const B=L.boss;boss={x:G.camLock+VIEW_COLS-5,y:bossTop(),w:2.4,h:1.8,hp:B.hp,maxHp:B.hp,state:'hover',t:0,inv:0,dead:false,deadT:0,dir:-1,speed:B.speed||1,shoot:!!B.shoot,name:B.name};
   playSong(L.bossMusic||L.music);SFX.squawk();
   P.bossW=B.weapon||null;P.laserCd=0;if(B.weapon==='bow'){P.arrows=B.arrows||10;P.refillT=0}
   showMsg(B.intro||'הציפור החוטפת!',150);updButtons();
@@ -443,7 +458,7 @@ function updateBoss(){
   const b=boss;if(!b)return;b.t++;if(b.inv>0)b.inv--;
   if(b.dead){b.deadT++;b.y-=.03;b.x+=.06;if(b.deadT%8===0)burst(b.x+Math.random()*b.w,b.y+Math.random()*b.h,['#fff','#ffd23f','#ff6a6a'],5);
     if(b.deadT===90){levelComplete(true)}return}
-  const left=G.camLock+.5,right=G.camLock+VIEW_COLS-.5-b.w,gy=groundUnder(G.camLock+8)-b.h;
+  const left=G.camLock+.5,right=G.camLock+VIEW_COLS-.5-b.w,gy=groundUnder(G.camLock+VIEW_COLS/2)-b.h;
   const sp=b.speed;
   switch(b.state){
     case'hover':b.y+=(1-b.y)*.05;b.x+=b.dir*.05*sp;if(b.x<left){b.x=left;b.dir=1}if(b.x>right){b.x=right;b.dir=-1}
@@ -453,7 +468,7 @@ function updateBoss(){
     case'aim':b.x+=Math.sin(b.t)*.05;if(b.t>35){b.state='dive';b.t=0}break;
     case'dive':{const dx=b.tx-b.x,dy=gy-b.y;b.x+=Math.sign(dx)*Math.min(Math.abs(dx),.22*sp);b.y+=Math.min(dy,.22*sp);if(Math.abs(dy)<.05&&Math.abs(dx)<.1){b.state='rest';b.t=0;SFX.bump();G.shake=10}break}
     case'rest':if(b.t>70){b.state='rise';b.t=0}break;
-    case'rise':b.y-=.08*sp;if(b.y<=1){b.state='hover';b.t=0}break;
+    case'rise':b.y-=.08*sp;if(b.y<=bossTop()){b.state='hover';b.t=0}break;
   }
   for(const s of eshots){s.x+=s.vx;s.y+=s.vy;s.life--;if(!P.dead&&overlap(P,s)){hurt(s.x,15);s.life=0}}
   eshots=eshots.filter(s=>s.life>0&&s.y<ROWS+1);
@@ -524,8 +539,8 @@ const CUTS={
     {d:100,cap:'הציפור בורחת עם פדרוס דרך פורטל בזמן!'},
     {d:110,cap:'דניאלה קופצת אחריה...'}],
     actors(t){
-      const a={dan:{x:G.camLock+4,face:1,walk:t>100},boy:{hanging:true},portal:{x:G.camLock+12,y:3.5,r:Math.min(1,t/40)}};
-      const k=Math.min(1,t/90);a.bird={x:G.camLock+8+k*4,y:1.5+k*1.8,f:Math.floor(t/5)%2,shrink:k>.9?1-(k-.9)*8:1};
+      const a={dan:{x:G.camLock+4,face:1,walk:t>100},boy:{hanging:true},portal:{x:G.camLock+VIEW_COLS-4,y:3.5,r:Math.min(1,t/40)}};
+      const k=Math.min(1,t/90);a.bird={x:G.camLock+VIEW_COLS/2+k*(VIEW_COLS/2-4),y:1.5+k*1.8,f:Math.floor(t/5)%2,shrink:k>.9?1-(k-.9)*8:1};
       if(t>100)a.dan.x+=(t-100)*.08;
       return a},
     onBeat(i){if(i===0)SFX.warp()},
@@ -569,7 +584,7 @@ function update(){
   }
   updatePlayer();updateEnts();if(boss)updateBoss();updateParts();
   if(G.camLock!==null)G.cam+=(G.camLock-G.cam)*.1;
-  else if(!P.dead)G.cam=Math.max(G.cam,Math.min(cols-VIEW_COLS,P.x-6));
+  else if(!P.dead)G.cam=Math.max(G.cam,Math.min(cols-VIEW_COLS,P.x-camOff()));
   if(G.shake>0)G.shake--;
   if(G.warp){G.warp.t++;if(G.warp.t>60)G.warp=null}
 }
@@ -675,7 +690,7 @@ function render(){
   ctx.restore();
   if(G.state!=='title'&&G.state!=='cutscene')L.render.hud(ctx,L,{energy:P?P.energy:0,score:G.score,lives:G.lives,missiles:P?P.missiles:0,sword:P&&P.hasSword,ride:P&&P.ride,boss,t:G.t});
   if(boss&&!boss.dead&&P&&P.bossW==='bow'&&G.state==='play'){ // arrow counter under the HUD
-    const T=L.tile,x=T*.4,y=T*1.25,sc=Math.max(1,T/12|0);
+    const T=L.tile,x=T*.4,y=T*(VIEW_COLS<16?1.95:1.25),sc=Math.max(1,T/12|0);
     ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(x-T*.15,y-T*.3,T*2.1,T*.6);
     ctx.fillStyle='#8a5a2b';ctx.fillRect(x,y-1,T*.7,Math.max(2,T/10));ctx.fillStyle='#e8e8f0';ctx.fillRect(x+T*.7,y-T*.08,T*.15,T*.16+1);ctx.fillStyle='#ff3fa4';ctx.fillRect(x-T*.05,y-T*.1,T*.12,T*.2+1);
     if(window.DX_PTEXT)DX_PTEXT(ctx,'x'+P.arrows,Math.round(x+T*1),Math.round(y-2.5*sc),sc,P.arrows?'#fff':'#ff6a6a')}
@@ -698,7 +713,7 @@ addEventListener('load',async()=>{
 window.DX_TEST={
   start:(i,cs)=>{G.score=0;G.lives=3;startLevel(i,{cutscene:cs||null})},
   play:()=>{if(G.state==='card'){G.state='play';playSong(L.music)}},
-  get player(){return P},get boss(){return boss},get ents(){return ents},get cols(){return cols},get map(){return map},
+  get player(){return P},get viewCols(){return VIEW_COLS},get boss(){return boss},get ents(){return ents},get cols(){return cols},get map(){return map},
   god:(on)=>{G.god=on},hitBoss:(n)=>{if(boss){boss.inv=0;hitBoss(n)}},skipCut:()=>endCutscene(),
   solid,tileAt,ROWS,
 };

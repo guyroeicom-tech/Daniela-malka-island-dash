@@ -355,6 +355,25 @@ async function playLevel(page, index, limitMs = 150000) {
     ok('weapon button fires', await page.evaluate(() => DX_TEST.player.missiles === 1));
     await page.tap('#pauseBtn');
     ok('pause button works on phone', await page.evaluate(() => DX_STATE.state === 'paused'));
+    if (!dev.includes('landscape')) {
+      const z = await page.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return {vc: DX_TEST.viewCols, w: r.width, h: r.height, cw: document.querySelector('canvas').width}; });
+      ok('portrait: zoomed in, game screen almost square (big)', z.vc <= 10 && z.h >= z.w * .85 && z.h > 330, JSON.stringify(z));
+      await page.evaluate(() => DX_STATE.state === 'paused' && dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyP'})));
+      for (let i = 0; i < ids.length; i++) {
+        const r = await playLevel(page, i);
+        ok(`portrait: bot finishes ${ids[i]} in the zoomed view`, r.cleared && !r.fell, JSON.stringify(r));
+        await page.waitForTimeout(500);
+        const fair = await page.evaluate(i => new Promise(r => { DX_TEST.start(i, null); DX_TEST.play(); const lives = DX_STATE.lives;
+          const z = DX_TEST.ents.find(e => e.t === 'Z'); DX_TEST.player.x = z.x - 4;
+          const t0 = Date.now(); let seen = false; const iv = setInterval(() => { const b = DX_TEST.boss, P = DX_TEST.player;
+            if (b && !b.dead) { const lo = DX_STATE.cam, hi = lo + DX_TEST.viewCols; if (b.x >= lo - .1 && b.x + b.w <= hi + .1) seen = true;
+              dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'})); }
+            if ((b && b.dead) || (P && P.dead) || DX_STATE.lives < lives || Date.now() - t0 > 30000) { clearInterval(iv); r({dead: !!(b && b.dead), died: !!(P && P.dead) || DX_STATE.lives < lives, seen}); } }, 200); }), i);
+        ok(`portrait: ${ids[i]} boss is on screen and beatable with X only`, fair.dead && !fair.died && fair.seen, JSON.stringify(fair));
+      }
+    } else {
+      ok('landscape: full 16-column view', await page.evaluate(() => DX_TEST.viewCols === 16));
+    }
     ok('no JS errors on ' + dev, errors.length === 0, errors.join(' | '));
     await ctx.close();
   }

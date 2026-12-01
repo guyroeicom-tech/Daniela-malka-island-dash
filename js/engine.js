@@ -267,7 +267,9 @@ function makeEnt(c,x,y){
 
 /* =============== messages =============== */
 let msgT=0;
-function showMsg(html,frames){msgEl.innerHTML=html;msgEl.hidden=false;msgT=frames||0}
+// Only screens that stop the game (pause, game over, to be continued) show a message.
+// Short pop-ups during play (items, checkpoint, boss, level name) are switched off: they hid the game.
+function showMsg(html,frames){if(frames)return;msgEl.innerHTML=html;msgEl.hidden=false;msgT=0}
 function hideMsg(){msgEl.hidden=true;msgT=0}
 function showCap(text){capEl.textContent=text;capEl.hidden=false}
 function hideCap(){capEl.hidden=true}

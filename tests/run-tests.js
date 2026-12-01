@@ -130,6 +130,8 @@ async function playLevel(page, index, limitMs = 150000) {
     await page.keyboard.press('Space');
     await page.waitForFunction(() => DX_STATE.state === 'play', null, {timeout: 4000}).catch(() => {});
     ok('card → play', await page.evaluate(() => DX_STATE.state === 'play'));
+    await page.waitForTimeout(300);
+    ok('no message covers the game when play starts', !(await page.isVisible('#msg')));
     const x0 = await page.evaluate(() => DX_TEST.player.x);
     await page.keyboard.down('ArrowRight'); await page.waitForTimeout(700); await page.keyboard.up('ArrowRight');
     ok('right arrow moves Daniela right', await page.evaluate(x0 => DX_TEST.player.x > x0 + 1, x0));
@@ -138,6 +140,7 @@ async function playLevel(page, index, limitMs = 150000) {
     await page.waitForTimeout(900);
     await page.keyboard.press('KeyP');
     ok('P pauses', await page.evaluate(() => DX_STATE.state === 'paused'));
+    ok('pause still shows its message', await page.isVisible('#msg'));
     const px = await page.evaluate(() => DX_TEST.player.x);
     await page.waitForTimeout(400);
     ok('nothing moves while paused', await page.evaluate(px => DX_TEST.player.x === px, px));
@@ -147,6 +150,9 @@ async function playLevel(page, index, limitMs = 150000) {
     ok('pause button pauses', await page.evaluate(() => DX_STATE.state === 'paused'));
     await page.click('#pauseBtn');
     ok('pause button resumes', await page.evaluate(() => DX_STATE.state === 'play'));
+    const pop = await page.evaluate(() => new Promise(r => { const P = DX_TEST.player; const it = DX_TEST.ents.find(e => e.kind === 'item' || e.kind === 'fruit' || e.kind === 'cp');
+      if (!it) return r('none'); it.x = P.x; it.y = P.y + .5; it.act = true; setTimeout(() => r(it.alive ? 'not picked' : document.getElementById('msg').hidden), 200); }));
+    ok('picking something up shows no pop-up', pop === true, String(pop));
     // weapons
     const sw = await page.evaluate(() => {
       const P = DX_TEST.player; P.hasSword = true; P.face = 1;
@@ -178,6 +184,7 @@ async function playLevel(page, index, limitMs = 150000) {
         if (P) { P.inv = 60; P.energy = 100; }
         if (b && !b.dead) { dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'})); n++; }
         if ((b && b.dead) || Date.now() - t0 > 15000) { clearInterval(iv); r({laser: P.bossW === 'laser', dead: !!(b && b.dead), maxHp: b && b.maxHp, presses: n}); } }, 150); }));
+    ok('no message covers the game during the boss fight', !(await page.isVisible('#msg')));
     ok('1980 boss gives a laser missile', lz.laser === true, JSON.stringify(lz));
     ok('1980 boss has 3 hit points', lz.maxHp === 3, JSON.stringify(lz));
     ok('laser missiles kill the 1980 boss with X only', lz.dead, JSON.stringify(lz));
@@ -212,6 +219,7 @@ async function playLevel(page, index, limitMs = 150000) {
     const go = await page.evaluate(() => new Promise(r => { DX_TEST.start(1, null); DX_TEST.play(); DX_STATE.lives = 1; DX_TEST.player.inv = 0; DX_TEST.player.energy = 0.01;
       const t0 = Date.now(); const iv = setInterval(() => { if (DX_STATE.state === 'over' || Date.now() - t0 > 8000) { clearInterval(iv); r(DX_STATE.state); } }, 50); }));
     ok('losing all lives in 1990 shows game over', go === 'over', go);
+    ok('game over still shows its message', await page.isVisible('#msg'));
     await page.waitForTimeout(1000); await page.keyboard.press('Space'); await page.waitForTimeout(300);
     const cont = await page.evaluate(() => ({s: DX_STATE.state, i: DX_STATE.levelIndex, lives: DX_STATE.lives}));
     ok('after game over in 1990 you continue from 1990 with 3 lives', cont.i === 1 && cont.lives === 3 && (cont.s === 'card' || cont.s === 'play'), JSON.stringify(cont));

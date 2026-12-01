@@ -582,7 +582,10 @@ function endCutscene(){if(!cut)return;const c=cut.c;cut=null;hideCap();skipEl.hi
 function warpToNext(){
   const ni=G.levelIndex+1;
   if(ni<DX.levels.length){G.warp={t:0,from:G.levelIndex};startLevel(ni,{})}
-  else{G.state='tbc';G.stT=0;showMsg('🕰️ המשך יבוא...<br>העשור הבא בדרך!<br><small>ניקוד: '+G.score+'</small>')}
+  else{G.state='tbc';G.stT=0;const done=save.done||[],last=DX.levels[DX.levels.length-1];
+    const decs=DX.levels.map(l=>`<span class="dec${done.includes(l.id)?' ok':''}"><b>${l.year}</b><small>${done.includes(l.id)?'✔ '+(save.bestBy[l.id]||0):'—'}</small></span>`).join('<i>›</i>')
+      +`<i>›</i><span class="dec next"><b>${last.year+10}</b><small>בקרוב</small></span>`;
+    showMsg('🎉 עברת את כל העשורים!<div class="decs">'+decs+'</div>🕰️ המשך יבוא... העשור הבא בדרך!<br><small>ניקוד: '+G.score+' · לחצו לתפריט</small>')}
 }
 
 /* =============== main update =============== */

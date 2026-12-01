@@ -19,6 +19,7 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-acti
 #msg{direction:rtl;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:clamp(14px,3.4vmin,28px);font-weight:700;line-height:1.5;text-align:center;background:rgba(0,0,0,.78);padding:.7em 1.1em;border-radius:10px;width:max-content;max-width:86%;pointer-events:none}
 #cap{direction:rtl;position:absolute;left:50%;bottom:7%;transform:translateX(-50%);font-size:clamp(14px,3.6vmin,30px);font-weight:900;text-shadow:0 2px 0 #000,0 0 8px #000;width:92%;text-align:center;pointer-events:none}
 #msg[hidden],#cap[hidden]{display:none}
+#msg .decs{display:flex;gap:.3em;justify-content:center;align-items:center;direction:ltr;margin:.5em 0}#msg .decs i{opacity:.6;font-style:normal}#msg .dec{display:flex;flex-direction:column;align-items:center;padding:.25em .55em;border-radius:8px;background:rgba(255,255,255,.12);line-height:1.2}#msg .dec b{font-size:1.1em}#msg .dec small{font-size:.6em}#msg .dec.ok{background:linear-gradient(135deg,#2fb8ff,#7b2fd6);box-shadow:0 0 10px rgba(92,242,255,.6)}#msg .dec.next{opacity:.65;border:1px dashed #fff;background:none}
 #menu{pointer-events:auto;background:rgba(10,8,20,.55);gap:clamp(6px,1.6vmin,14px)}
 #menu h1{margin:0;font-weight:900;font-size:clamp(26px,8vmin,64px);color:var(--pink);text-shadow:0 4px 0 #000;letter-spacing:1px;direction:ltr}
 #menu .sub{margin:0;font-size:clamp(13px,3vmin,22px);color:var(--gold);font-weight:700;direction:rtl}

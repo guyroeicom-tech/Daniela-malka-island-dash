@@ -25,7 +25,9 @@ function road(enter,hold,leave,curve,dh,o){const y0=lastY(),n=enter+hold+leave;
   for(let i=0;i<enter;i++)addSeg(ease(0,curve,i/enter),ease(y0,y0+dh,i/n),o);
   for(let i=0;i<hold;i++)addSeg(curve,ease(y0,y0+dh,(enter+i)/n),o);
   for(let i=0;i<leave;i++)addSeg(ease(curve,0,i/leave),ease(y0,y0+dh,(enter+hold+i)/n),o)}
-function ramp(len=7,rise=320){const y0=lastY();for(let i=1;i<=len;i++)addSeg(0,y0+rise*i/len,{ramp:true})}
+function ramp(len=8,rise=700){const y0=lastY();for(let i=1;i<=len;i++)addSeg(0,y0+rise*i/len,{ramp:true})}
+function hill(c,up,down){road(12,6,12,c,up);road(12,10,14,c,-down)}      // a crest you see the slope drop away behind
+function kicker(){ramp(5,420);road(2,4,10,0,-1000)}                      // small jump with a steep landing
 function gap(len){const y0=lastY();for(let i=0;i<len;i++)addSeg(0,y0-60*(i+1),{gap:true})}
 function ent(seg,kind,x,o={}){ENT0.push(Object.assign({kind,seg,x},o))}
 function decorate(){ // trees and marker poles beside the piste
@@ -40,17 +42,21 @@ function decorate(){ // trees and marker poles beside the piste
 function build(){
   segs=[];ENT0=[];
   road(10,30,10,0,-200);                                      // start
+  hill(0,1600,3400);
   road(30,60,30,2,-1800);                                     // gentle right
   let a=segs.length;road(30,70,30,-3,-2200);                  // left curve with rocks and fruit
   for(let i=0;i<6;i++)ent(a+15+i*18,i%2?'fruit':'rock',[-.5,.4,0,-.3,.55,-.6][i]);
   road(10,40,10,0,-1400);ramp();gap(7);road(5,20,5,0,-400);   // first jump
+  a=segs.length;road(10,60,10,0,-1800);                       // snow park: box and rail
+  ent(a+12,'box',0,{len:22});ent(a+42,'rail',-.45,{len:28});kicker();
   a=segs.length;road(40,80,40,3,-2600);                       // S-curves with goats and snowballs
   ent(a+20,'goat',-1.1,{vx:.012});ent(a+55,'fruit',.3);ent(a+70,'ball',0);ent(a+95,'goat',1.1,{vx:-.012});ent(a+120,'gem',-.4);ent(a+140,'rock',.45);
   a=segs.length;road(30,60,30,-4,-2200);
   ent(a+10,'fruit',0);ent(a+30,'snowman',-.45);ent(a+50,'snowman',.45);ent(a+75,'ball',-.3);ent(a+100,'fruit',.5);
-  a=segs.length;for(let i=0;i<8;i++)road(4,2,4,0,i%2?160:-460);  // moguls (bumps)
+  hill(2,1800,3800);
+  a=segs.length;for(let i=0;i<8;i++)road(4,2,4,0,i%2?380:-760);  // moguls (bumps)
   ent(a+30,'gem',0);
-  road(10,30,10,0,-900);ramp(8,380);gap(10);road(5,20,5,0,-500); // big crevasse
+  road(10,30,10,0,-900);ramp(9,800);gap(10);road(5,20,5,0,-500); // big crevasse
   CP_SEG=segs.length+5;ent(CP_SEG,'gate',0);
   a=segs.length;road(20,140,20,1,-3000);                      // tree slalom
   [-.5,.4,-.2,.55,-.55,.15,-.35,.5].forEach((x,i)=>ent(a+25+i*18,'tree',x));
@@ -58,11 +64,13 @@ function build(){
   a=segs.length;road(30,60,30,-5,-2200);                      // icy curve
   ent(a+20,'ice',0,{w:.7});ent(a+45,'goat',-1.1,{vx:.014});ent(a+70,'ice',-.3,{w:.6});ent(a+95,'ball',.3);ent(a+105,'fruit',-.4);
   road(10,30,10,0,-800);ramp();gap(8);road(5,10,5,0,-300);
+  a=segs.length;road(10,70,10,-1,-2000);                      // second snow park
+  ent(a+10,'rail',.45,{len:28});ent(a+40,'rail',-.45,{len:26});ent(a+68,'box',0,{len:20});kicker();hill(0,1600,3400);
   a=segs.length;road(20,110,20,0,-4200);                      // steep straight: speed and gems
   for(let i=0;i<5;i++)ent(a+15+i*26,i%2?'gem':'fruit',[-.5,.5,0,-.4,.4][i]);ent(a+70,'rock',-.1);ent(a+100,'rock',.3);
   a=segs.length;road(40,70,40,4,-2400);
   ent(a+20,'goat',1.1,{vx:-.013});ent(a+50,'snowman',0);ent(a+80,'ball',-.4);ent(a+110,'fruit',.4);ent(a+130,'goat',-1.1,{vx:.013});
-  road(10,30,10,0,-1000);ramp(9,420);gap(12);road(10,20,10,0,-600); // final big air
+  kicker();road(10,30,10,0,-1000);ramp(10,900);gap(12);road(10,20,10,0,-600); // final big air
   BOSS_SEG=segs.length+20;
   road(10,330,10,0,-300);                                     // valley: boss arena (flat, straight)
   N=segs.length;decorate();
@@ -73,20 +81,21 @@ function groundY(z){const s=segAt(z),p=(z%SEG)/SEG;return s.p1.world.y+(s.p2.wor
 
 /* ---------- game state ---------- */
 let API_=null,GEN=0,FOV=1,introBird=null;const SPR=()=>API_&&API_.S;
+let TRAIL=[],ped=null;
 let P=null,E=[],FX=[],SHOTS=[],boss=null,camY=0,skyX=0,introT=0,clearT=0,autopilot=false,pops=[];
 const ENT_DEF={rock:{w:.26,h:160},tree:{w:.32,h:1400},snowman:{w:.3,h:560},goat:{w:.3,h:480},ball:{w:.3,h:360},
   ice:{w:.6,h:0,flat:true},fruit:{w:.25,h:0,pick:true,float:260},gem:{w:.25,h:0,pick:true,float:300},gate:{w:2.2,h:0,flat:true},
-  block:{w:.34,h:460},feather:{w:.22,h:300}};
+  block:{w:.34,h:460},feather:{w:.22,h:300},rail:{w:.08,h:0,flat:true,rail:true,top:190},box:{w:.3,h:0,flat:true,rail:true,top:130}};
 function reset(api,opts){
   API_=api;GEN++;
   const cp=opts&&opts.checkpoint;
   const startSeg=cp?cp.seg:10;
   P={x:0,z:startSeg*SEG-PLAYER_Z,y:0,vy:0,air:false,speed:cp?MAXS*.5:0,energy:100,dead:false,inv:cp?90:0,crash:0,boost:20,boostT:0,
-     trick:0,tricks:0,lean:0,fall:0,cd:0,deadT:0,missiles:0,hasSword:false,onGround:true};
+     trick:0,tricks:0,tk:0,tkind:'spin',grind:null,grinds:0,gT:0,lean:0,fall:0,cd:0,deadT:0,missiles:0,hasSword:false,onGround:true};
   P.y=groundY(P.z+PLAYER_Z);camY=P.y+CAMH;
-  E=ENT0.filter(e=>e.seg>startSeg+5).map(e=>Object.assign({},ENT_DEF[e.kind],e,{z:e.seg*SEG+SEG/2,alive:true,t:0}));
+  E=ENT0.filter(e=>e.seg>startSeg+5).map(e=>Object.assign({},ENT_DEF[e.kind],e,{z:e.seg*SEG+(e.len?0:SEG/2),z2:(e.seg+(e.len||0))*SEG+SEG/2,alive:true,t:0}));
   if(cp)E.push(...ENT0.filter(e=>e.kind==='gate'&&e.seg===startSeg).map(e=>Object.assign({},ENT_DEF.gate,e,{z:e.seg*SEG+SEG/2,alive:true,lit:true})));
-  FX=[];SHOTS=[];pops=[];boss=null;introT=cp?999:0;clearT=0;skyX=0;
+  FX=[];SHOTS=[];pops=[];TRAIL=[];ped=null;boss=null;introT=cp?999:0;clearT=0;skyX=0;
   return P;
 }
 const pz=()=>P.z+PLAYER_Z;
@@ -94,11 +103,16 @@ const pz=()=>P.z+PLAYER_Z;
 /* ---------- update ---------- */
 function update(api,phase,pressed){
   const G=api.G;
-  if(phase==='clear'){clearT++;P.speed+=(MAXS*.35-P.speed)*.05;P.z+=P.speed;wrapArena();P.y=groundY(pz());camY+=(P.y+CAMH-camY)*.2;
-    if(boss){boss.y+=8;boss.z+=P.speed+18;boss.portal=Math.min(1,(boss.portal||0)+.02)}
-    if(clearT===20)api.showCap('הציפור בורחת שוב עם פדרוס, דרך פורטל בזמן!');
-    if(clearT===110)api.showCap('דניאלה גולשת אחריה אל העשור הבא...');
+  if(phase==='clear'){clearT++;P.trick=0;P.grind=null;P.air=false;P.boostT=0;
+    const target=ped?ped.z-SEG*1.4:pz()+SEG*20,dist=target-pz();P.speed=Math.max(0,Math.min(MAXS*.6,dist*.035));P.z+=P.speed;
+    if(ped)P.x+=((ped.x-.28)-P.x)*.04;P.lean*=.9;
+    wrapArena();P.y=groundY(pz());camY+=(P.y+CAMH-camY)*.2;updPed();
+    if(boss){boss.y+=5;boss.z+=40;if(clearT>150)boss.portal=Math.min(1,(boss.portal||0)+.02)}
+    if(clearT===15)api.showCap('פדרוס נופל לשלג... דניאלה ממהרת אליו!');
+    if(clearT===90){api.showCap('דניאלה הצילה את פדרוס! 💖');api.SFX.clear&&api.SFX.clear()}
+    if(clearT===230)api.showCap('אבל הציפור ברחה דרך פורטל בזמן... ההרפתקה ממשיכה!');
     if(clearT>=MODE.clearFrames-4)api.hideCap();
+    if(clearT>90&&clearT%10===0)FX.push({k:'heart',life:70,x:(Math.random()-.5)*14,y:0});
     updFX();return}
   // intro: the bird with Pedros flies off down the mountain
   if(introT<200){introT++;
@@ -106,15 +120,16 @@ function update(api,phase,pressed){
     if(introT===100)api.showCap('דניאלה קופצת על סנובורד. מרדף!');
     if(introT>=199||(pressed&&introT>30)){introT=200;api.hideCap()}
     P.speed=Math.min(P.speed+.6,MAXS*.25);moveZ();updFX();
-    introBird={z:pz()+SEG*(4+introT*.22),x:Math.sin(introT*.03)*.4,y:700+introT*2};return}
-  introBird=null;
+    introBird={z:pz()+SEG*(4+introT*.13),x:Math.sin(introT*.03)*.4,y:1100+introT*5};return}
+  introBird=boss?null:{z:pz()+SEG*(30+Math.sin(G.t*.01)*5),x:Math.sin(G.t*.012)*.5,y:2100+Math.sin(G.t*.05)*150};
   const god=api.god;
   // steering
   let st=(api.kR()?1:0)-(api.kL()?1:0);
-  if(autopilot){const a=pilot();st=a.st;if(a.jump)P.wantJump=true;if(a.trick&&P.air&&!P.trick)startTrick(api)}
+  if(autopilot){const a=pilot();st=a.st;if(a.jump)P.wantJump=true;if(a.trick&&(P.air||P.grind)&&!P.trick)startTrick(api)}
   const sp=P.speed/MAXS,seg=segAt(pz());
   const onIce=E.some(e=>e.kind==='ice'&&Math.abs(e.z-pz())<SEG*1.5&&Math.abs(e.x-P.x)<e.w/2);
   if(P.crash>0){P.crash--;st=0}
+  if(P.grind)st=0;
   const steer=(P.air?.022:.034)*(.55+.45*Math.min(1,sp))*(onIce?.35:1)*(P.boostT>0?1.3:1);
   P.lean+=(st-P.lean)*.18;P.x+=st*steer;
   if(onIce)P.x+=Math.sin(G.t*.13)*.006;
@@ -129,22 +144,25 @@ function update(api,phase,pressed){
   FOV+=((P.boostT>0?1.28:1)-FOV)*.08;
   if(P.air)P.boost=Math.min(100,P.boost+.12);
   // jump
-  if((api.takeJump()||P.wantJump)&&!P.air&&P.crash<=0&&!P.fall){P.air=true;P.vy=26;api.SFX.jump();P.wantJump=false}
+  if((api.takeJump()||P.wantJump)&&!P.air&&P.crash<=0&&!P.fall){P.air=true;P.vy=P.grind?30:Math.max(0,P.vy)+34;P.grind=null;api.SFX.jump();P.wantJump=false}
   P.wantJump=false;
   if(P.cd>0)P.cd--;
+  if(boss&&boss.dead&&ped){P.boostT=0;P.speed=Math.min(P.speed,Math.max(6,(ped.z-SEG*1.4-pz())*.035))} // slow down to pick Pedros up
   moveZ();
   // ground contact, ramps and crevasses
   const g=groundY(pz()),cur=segAt(pz()),prev=segs[(cur.index-1+N)%N];
-  if(!P.air){
+  if(P.grind){const g3=GEN;grindStep(api);if(GEN!==g3)return}
+  else if(!P.air){
     if(cur.gap){P.air=true;P.vy=0}
-    else if(prev.ramp&&!cur.ramp){P.air=true;P.vy=Math.max(P.vy,(prev.p2.world.y-prev.p1.world.y)/SEG*P.speed);api.SFX.jump()}
+    else if(prev.ramp&&!cur.ramp){P.air=true;P.vy=Math.max(P.vy,30,(prev.p2.world.y-prev.p1.world.y)/SEG*P.speed);api.SFX.jump();pops.push({s:'BIG AIR!',t:0})}
     else{P.vy=(g-P.y);P.y=g}
   }
-  if(P.air){P.vy-=GRAV;P.y+=P.vy;
-    if(P.trick>0){P.trick++;if(P.trick>26){P.trick=0;P.tricks++;P.boost=Math.min(100,P.boost+30);G.score+=500;pops.push({s:'TRICK +500',t:0});api.SFX.power()}}
+  if(P.air&&!P.grind){P.vy-=GRAV;P.y+=P.vy;
+    if(cur.gap||segAt(pz()+SEG*2).gap)P.speed=Math.max(P.speed,MAXS*.6); // always carry over a crevasse once airborne
+    if(P.trick>0){P.trick++;if(P.trick>26)trickDone(api,500,30)}
     if(P.y<=g&&!cur.gap){ // landing
       P.air=false;P.y=g;P.vy=0;
-      if(P.trick>=13){P.trick=0;P.tricks++;P.boost=Math.min(100,P.boost+20);G.score+=300;pops.push({s:'TRICK +300',t:0});api.SFX.power()} // more than half way round: a sketchy but landed trick
+      if(P.trick>=13)trickDone(api,300,20); // more than half way round: a sketchy but landed trick
       if(P.trick>0){P.trick=0;const g2=GEN;crash(api,god,'wipe');if(GEN!==g2)return}else{for(let i=0;i<10;i++)FX.push({k:'snow',x:0,y:0,vx:(Math.random()-.5)*4,vy:-Math.random()*3,life:24})}
     }
     if(cur.gap&&P.y<g-700&&!P.fall){P.fall=1}
@@ -159,8 +177,11 @@ function update(api,phase,pressed){
   if(P.energy<=0){P.dead=true;api.SFX.die();api.loseLife();return}
   // entities
   const g1=GEN;updEnts(api,god);if(GEN!==g1)return;
-  // spray while carving
-  if(!P.air&&P.speed>MAXS*.3&&(G.t%2===0))FX.push({k:'snow',x:-P.lean*8,y:0,vx:-P.lean*2.5+(Math.random()-.5),vy:-Math.random()*2.2,life:18});
+  // board trail in the snow and spray while carving
+  if(!P.air&&!P.grind&&!P.fall){TRAIL.push({x:P.x,z:pz()});if(TRAIL.length>40)TRAIL.shift()}else if(TRAIL.length&&TRAIL[TRAIL.length-1].x!==null)TRAIL.push({x:null,z:pz()});
+  if(!P.air&&!P.grind&&P.speed>MAXS*.3){const n=Math.abs(P.lean)>.3?3:(G.t%2===0?1:0);
+    for(let i=0;i<n;i++)FX.push({k:'snow',x:-Math.sign(P.lean||1)*10+(Math.random()-.5)*6,y:0,vx:-P.lean*3.2+(Math.random()-.5)*1.5,vy:-1-Math.random()*2.6,life:16+Math.random()*10,r:2+Math.random()*2.5})}
+  if(P.boostT>0&&!P.air)FX.push({k:'snow',x:(Math.random()-.5)*10,y:0,vx:(Math.random()-.5)*2,vy:-2.5-Math.random()*2,life:20,r:3});
   updFX();
   // boss arena
   if(!boss&&pz()>BOSS_SEG*SEG)startBoss(api);
@@ -168,8 +189,18 @@ function update(api,phase,pressed){
   wrapArena();
 }
 function moveZ(){P.z+=P.speed}
+const TRICKS={spin:'360',flip:'FLIP',grab:'GRAB'};
+function trickDone(api,pts,bst){P.trick=0;P.tricks++;P.boost=Math.min(100,P.boost+bst);api.G.score+=pts;pops.push({s:TRICKS[P.tkind]+' +'+pts,t:0});api.SFX.power()}
+function grindStep(api){ // sliding along a rail or box: locked to it, sparks, points and boost
+  const r=P.grind,z=pz();
+  if(P.trick>0){P.trick++;if(P.trick>26)trickDone(api,400,20)}
+  if(!r.alive||z>r.z2){P.grind=null;P.air=true;P.vy=22;P.grinds++;const pts=100+P.gT*4;api.G.score+=pts;pops.push({s:(r.kind==='box'?'BOX':'RAIL')+' +'+pts,t:0});api.SFX.jump();return}
+  P.x+=(r.x-P.x)*.35;P.y=groundY(z)+r.top;P.speed+=(MAXS*.6-P.speed)*.1;P.vy=0;P.gT++;P.boost=Math.min(100,P.boost+.3);
+  if(api.G.t%2===0)FX.push({k:'spark',x:(Math.random()-.5)*12,y:-2,vx:(Math.random()-.5)*3,vy:-Math.random()*2.5,life:14});
+  if(api.G.t%6===0)api.tone(1400+Math.random()*300,.03,'square',.02);
+}
 function wrapArena(){ // the valley is endless while the boss fight lasts: jump back along the flat straight
-  if(boss&&pz()>(N-160)*SEG){const d=150*SEG;P.z-=d;for(const e of E)e.z-=d;for(const s of SHOTS)s.z-=d;if(boss)boss.z-=d}
+  if(boss&&pz()>(N-160)*SEG){const d=150*SEG;P.z-=d;for(const e of E){e.z-=d;if(e.z2)e.z2-=d}for(const s of SHOTS)s.z-=d;if(boss)boss.z-=d;if(ped)ped.z-=d;for(const q of TRAIL)q.z-=d;for(const f of FX)if(f.z)f.z-=d}
 }
 function rescue(){P.fall=0;P.air=false;let s=segAt(pz());while(s.gap){P.z+=SEG;s=segAt(pz())}P.y=groundY(pz());P.vy=0}
 function crash(api,god,why){
@@ -182,17 +213,21 @@ function crash(api,god,why){
 function startBoost(api){
   if(P.boostT>0||P.boost<25||P.crash>0||(boss&&!boss.dead))return false;
   P.boostT=1;api.SFX.power();api.tone(220,.5,'sawtooth',.06,0,880);pops.push({s:'BOOST!',t:0});return true}
-function startTrick(api){P.trick=1;api.SFX.sword()}
+function startTrick(api){P.trick=1;P.tkind=['spin','grab','flip'][P.tk++%3];api.SFX.sword()}
 function updEnts(api,god){
   const z=pz(),g0=GEN;
   for(const e of E){
     if(!e.alive)continue;e.t++;
-    if(e.z<z-SEG*3){e.alive=false;continue}
+    if((e.z2||e.z)<z-SEG*3){e.alive=false;continue}
     if(e.z>z+SEG*DRAW)continue;
     if(e.kind==='goat'){e.x+=e.vx;if(Math.abs(e.x)>1.25)e.vx=-e.vx}
     if(e.kind==='ball'&&e.z<z+SEG*60){e.z+=MAXS*.35;e.x+=Math.sin(e.t*.03)*.004;e.spin=(e.spin||0)+.2}
     if(e.kind==='block'){if(e.drop>0){e.drop-=28;if(e.drop<=0){e.drop=0;api.SFX.bump();api.G.shake=6}}}
     if(e.kind==='feather'){e.z-=55;e.x+=(e.tx-e.x)*.02}
+    if(e.rail){
+      if(!P.grind&&!P.fall&&P.crash<=0&&z>=e.z&&z<e.z2&&Math.abs(e.x-P.x)<e.w/2+.16){const h=P.y-groundY(z);
+        if((!P.air&&z-e.z<SEG*1.5)||(P.air&&P.vy<=0&&h>=e.top*.4)){P.grind=e;P.air=false;P.gT=0;if(P.trick>0&&P.trick<13)P.trick=0;pops.push({s:e.kind==='box'?'BOX SLIDE!':'GRIND!',t:0});api.tone(900,.08,'square',.05,0,1600)}}
+      continue}
     if(Math.abs(e.z-z)>SEG*.6)continue;
     const hit=Math.abs(e.x-P.x)<(e.w+.2)/2;
     if(!hit&&!e.nm&&!e.pick&&!e.flat&&Math.abs(e.x-P.x)<(e.w+.2)/2+.22&&P.y-groundY(z)<(e.h||0)){e.nm=true;P.boost=Math.min(100,P.boost+12);G_score(api,150);pops.push({s:'CLOSE! +150',t:0})}
@@ -205,7 +240,7 @@ function updEnts(api,god){
     if(P.y-groundY(z)>e.h)continue;  // jumped over it
     if(P.inv<=0){crash(api,god);if(GEN!==g0)return;if(e.kind==='ball'||e.kind==='feather')e.alive=false}
   }
-  E=E.filter(e=>e.alive||e.z>z-SEG*3);
+  E=E.filter(e=>e.alive||(e.z2||e.z)>z-SEG*3);
   for(const q of pops)q.t++;pops=pops.filter(q=>q.t<50);
 }
 function G_score(api,n){api.G.score+=n}
@@ -220,9 +255,9 @@ const MODE_L=()=>DX.levels.find(l=>l.id==='2000');
 function updBoss(api,god){
   const b=boss;b.t++;if(b.inv>0)b.inv--;
   const z=pz();
-  if(b.dead){b.deadT++;b.y+=6;if(b.deadT===60)api.levelComplete();return}
+  if(b.dead){b.deadT++;b.y+=7;b.z+=(z+SEG*30-b.z)*.03;updPed();if(b.deadT===70)api.levelComplete();return}
   b.z+=(z+SEG*24-b.z)*.05;
-  b.x=Math.sin(b.t*.018)*(b.phase===2?.75:.55);b.y=850+Math.sin(b.t*.05)*90;
+  b.x=Math.sin(b.t*.018)*(b.phase===2?.75:.55);b.y=1350+Math.sin(b.t*.05)*90;
   const np=b.hp>4?0:b.hp>2?1:2;
   if(np!==b.phase){b.phase=np;api.G.shake=16;api.SFX.boss();for(let i=0;i<20;i++)FX.push({k:'ice',x:0,y:0,vx:(Math.random()-.5)*7,vy:-Math.random()*5,life:40,bx:true})}
   const every=[120,100,90][b.phase];
@@ -239,14 +274,17 @@ function updBoss(api,god){
 }
 function hit(api,n){const b=boss;if(!b||b.dead)return;b.hp-=n;b.inv=30;api.SFX.boss();api.G.shake=8;api.G.score+=300;
   for(let i=0;i<10;i++)FX.push({k:'ice',x:0,y:0,vx:(Math.random()-.5)*6,vy:-Math.random()*4,life:30,bx:true});
-  if(b.hp<=0){b.dead=true;b.deadT=0;api.G.score+=3000;api.SFX.squawk();api.updButtons()}}
+  if(b.hp<=0){b.dead=true;b.deadT=0;b.released=true;ped={z:b.z,x:b.x,h:b.y-900,vy:0,land:0};api.G.score+=3000;api.SFX.squawk();api.updButtons()}}
+function updPed(){if(!ped)return;
+  if(ped.h>0||ped.vy>0){ped.vy-=1.6;ped.h+=ped.vy;if(ped.h<=0){ped.h=0;if(ped.vy<-10){ped.vy=-ped.vy*.3;FX.push({k:'poof',z:ped.z,x:ped.x,life:30})}else{ped.vy=0;ped.land++}}}
+  else ped.land++}
 function action(api){
   if(boss&&!boss.dead){if(P.cd>0)return;P.cd=18;SHOTS.push({z:pz()+80,x:P.x,v:P.speed+95,life:60,y:P.y+300});api.SFX.bow?api.SFX.bow():api.SFX.missile();return}
-  if(P.air&&!P.trick){startTrick(api);return}
+  if((P.air||P.grind)&&!P.trick){startTrick(api);return}
   if(!P.air&&startBoost(api))return;
   api.tone(160,.06,'square',.05);
 }
-function icon(api){if(boss&&!boss.dead)return'❄️';if(P&&P.air)return'🌀';return P&&P.boost>=25&&P.boostT<=0?'⚡':'🏂'}
+function icon(api){if(boss&&!boss.dead)return'❄️';if(P&&(P.air||P.grind))return'🌀';return P&&P.boost>=25&&P.boostT<=0?'⚡':'🏂'}
 
 /* ---------- autopilot (used by the release tests to play the whole run) ---------- */
 function pilot(){
@@ -262,10 +300,12 @@ function pilot(){
       const lo=Math.min(l,P.x)-(e.w+.34)/2,hi=Math.max(l,P.x)+(e.w+.34)/2,reach=Math.abs(l-P.x)/.03*Math.max(P.speed,1);
       if(dz>0&&dz<reach&&ex>lo&&ex<hi)clear=Math.min(clear,dz)}
     for(const e of E){if(!e.alive||!e.pick)continue;const dz=e.z-z;if(dz>0&&dz<30*SEG&&Math.abs(e.x-l)<.2)clear+=SEG*2}
+    for(const e of E){if(!e.alive||!e.rail)continue;const dz=e.z-z;if(dz>0&&dz<25*SEG&&Math.abs(e.x-l)<e.w/2+.1)clear+=SEG*8}
     const sc=clear-Math.abs(l-P.x)*SEG*3;
     if(sc>bestScore){bestScore=sc;best=l}}
   const d=best-P.x;res.st=Math.abs(d)<.04?0:Math.sign(d);
   if(P.air&&!P.trick&&P.vy>14)res.trick=true;
+  if(P.grind&&!P.trick&&P.gT===6)res.trick=true;
   return res;
 }
 
@@ -304,6 +344,7 @@ function render(ctx,api,state){
   for(let n=DRAW-1;n>0;n--){const s=list[n];if(!s)continue;
     for(const d of s.deco)drawDeco(ctx,s,d,t);
   }
+  drawTrail(ctx,list);
   drawEntsAndActors(ctx,list,t);
   drawPlayer(ctx,t);
   drawFX(ctx,t);
@@ -373,14 +414,21 @@ function pine(ctx,x,y,w,h,fog){
 function drawEntsAndActors(ctx,list,t){
   // gather drawables with their segment, draw far to near
   const items=[];
-  for(const e of E){if(!e.alive)continue;const n=Math.floor((e.z-P.z)/SEG)-Math.floor(0);const si=Math.floor(e.z/SEG)-Math.floor(P.z/SEG);if(si<0||si>=DRAW-1)continue;items.push({d:e.z,e,s:list[si]})}
+  for(const e of E){if(!e.alive||e.rail)continue;const n=Math.floor((e.z-P.z)/SEG)-Math.floor(0);const si=Math.floor(e.z/SEG)-Math.floor(P.z/SEG);if(si<0||si>=DRAW-1)continue;items.push({d:e.z,e,s:list[si]})}
   if(introBird){const si=Math.floor(introBird.z/SEG)-Math.floor(P.z/SEG);if(si>=0&&si<DRAW-1)items.push({d:introBird.z,bird:introBird,s:list[si]})}
-  if(boss&&!(boss.dead&&boss.deadT>58)){const si=Math.floor(boss.z/SEG)-Math.floor(P.z/SEG);if(si>=0&&si<DRAW-1)items.push({d:boss.z,boss:true,s:list[si]})}
+  if(boss){const si=Math.floor(boss.z/SEG)-Math.floor(P.z/SEG);if(si>=0&&si<DRAW-1)items.push({d:boss.z,boss:true,s:list[si]})}
+  if(ped){const si=Math.floor(ped.z/SEG)-Math.floor(P.z/SEG);if(si>=0&&si<DRAW-1)items.push({d:ped.z,ped:true,s:list[si]})}
+  for(const e of E){if(!e.rail||!e.alive)continue;const n=Math.round((e.z2-e.z-SEG/2)/SEG);
+    for(let k=0;k<n;k++){const zp=e.z+k*SEG,si=Math.floor(zp/SEG)-Math.floor(P.z/SEG);if(si>=1&&si<DRAW-2)items.push({d:zp+SEG*.5,rail:e,k,s:list[si]})}}
   for(const sh of SHOTS){const si=Math.floor(sh.z/SEG)-Math.floor(P.z/SEG);if(si>=0&&si<DRAW-1)items.push({d:sh.z,shot:sh,s:list[si]})}
   items.sort((a,b)=>b.d-a.d);
   for(const it of items){const s=it.s;if(!s||s.p1.camera.z<=DEPTH)continue;const fr=(it.d%SEG)/SEG;
     if(it.boss){drawBoss(ctx,s,fr,t);continue}
-    if(it.bird){const p=segScreen(s,fr,it.bird.x),w=p.s*.9*RW*PXU,y=p.y-p.s*it.bird.y*H/2;drawPedros(ctx,p.x,y+w*.18,w*.42,t);drawBirdAt(ctx,p.x,y,w,t,false);continue}
+    if(it.bird){const p=segScreen(s,fr,it.bird.x),w=Math.max(42,p.s*.9*RW*PXU),y=p.y-p.s*it.bird.y*H/2;drawPedros(ctx,p.x,y+w*.24,w*.36,t,true);drawBirdAt(ctx,p.x,y,w,t,false);continue}
+    if(it.ped){const S=SPR();if(!S)continue;const sp=S.boyTop.c,p=segScreen(s,fr,ped.x),hpx=p.s*HERO_H*.85*H/2,k=hpx/(sp.height*1.5-4),w=k*sp.width,y=p.y-p.s*ped.h*H/2;
+      ctx.fillStyle='rgba(30,60,110,.25)';ctx.beginPath();ctx.ellipse(p.x,p.y,w*.6,Math.max(1,w*.12),0,0,7);ctx.fill();
+      drawPedros(ctx,p.x,y-hpx,w,t,ped.h>0,ped.land>20);ped._sx=p.x;ped._sy=y-hpx;continue}
+    if(it.rail){drawRail(ctx,it.rail,it.k,it.s,list,t);continue}
     if(it.shot){const p=segScreen(s,fr,it.shot.x);const r=Math.max(2,p.s*90*H/2);const y=p.y-p.s*(it.shot.y-groundY(it.shot.z))*H/2;
       ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(p.x,y,r,0,7);ctx.fill();ctx.fillStyle='#bfe3ff';ctx.beginPath();ctx.arc(p.x+r*.3,y+r*.3,r*.5,0,7);ctx.fill();continue}
     drawEnt(ctx,it.e,s,fr,t)}
@@ -427,17 +475,45 @@ function drawBirdAt(ctx,x,y,w,t,flip,shrink){
   const spr=S.bigBird[Math.floor(t/6)%2];const k=w/spr.c.width*(shrink===undefined?1:shrink);
   ctx.save();ctx.translate(x,y);ctx.scale(flip?-k:k,k);ctx.drawImage(spr.c,-spr.c.width/2,-spr.c.height/2);ctx.restore();
 }
-function drawPedros(ctx,x,y,w,t){
+function drawPedros(ctx,x,y,w,t,hang,wave){
   const S=SPR();if(!S)return;const s=S.boyTop;const k=w/s.c.width;
-  ctx.save();ctx.translate(x,y);ctx.scale(k,k);const lh=s.c.height*.5,lw=Math.max(2,s.c.width*.12),sw=Math.sin(t*.2)*3;
-  ctx.fillStyle='#4a3324';ctx.fillRect(-lw*1.3+sw,s.c.height-4,lw,lh);ctx.fillRect(lw*.3-sw,s.c.height-4,lw,lh);
-  ctx.drawImage(s.c,-s.c.width/2,0);ctx.restore();
+  ctx.save();ctx.translate(x,y);ctx.scale(k,k);const cw=s.c.width,ch=s.c.height,lh=ch*.5,lw=Math.max(2,cw*.12);
+  const sw=hang?Math.sin(t*.25)*cw*.12:0;ctx.rotate(hang?Math.sin(t*.12)*.12:0);
+  // arms: up holding the talons while carried, waving when safe
+  ctx.strokeStyle='#e8b48a';ctx.lineWidth=Math.max(2,cw*.1);ctx.lineCap='round';ctx.beginPath();
+  if(hang){ctx.moveTo(-cw*.3,ch*.35);ctx.lineTo(-cw*.14,-ch*.32);ctx.moveTo(cw*.3,ch*.35);ctx.lineTo(cw*.14,-ch*.32)}
+  else if(wave){const a=Math.sin(t*.3)*cw*.15;ctx.moveTo(cw*.32,ch*.4);ctx.lineTo(cw*.55+a,-ch*.1)}
+  ctx.stroke();
+  // legs dangle and kick while he hangs
+  ctx.fillStyle='#4a3324';ctx.save();ctx.translate(-lw*.8,ch-4);ctx.rotate(hang?Math.sin(t*.3)*.5:0);ctx.fillRect(-lw/2,0,lw,lh);ctx.restore();
+  ctx.save();ctx.translate(lw*.8,ch-4);ctx.rotate(hang?-Math.sin(t*.3+1)*.5:0);ctx.fillRect(-lw/2,0,lw,lh);ctx.restore();
+  ctx.drawImage(s.c,-cw/2+sw*.2,0);ctx.restore();
+}
+function drawRail(ctx,e,k,s,list,t){ // one segment-long piece of a rail or a box
+  const i=list.indexOf(s);const s2=list[i+1];if(!s2||s.p1.camera.z<=DEPTH)return;
+  const a=segScreen(s,0,e.x),b=segScreen(s2,0,e.x);if(a.y-4>s.clip)return;
+  const ha=a.s*e.top*H/2,hb=b.s*e.top*H/2;
+  if(e.kind==='box'){const wa=a.s*e.w*RW*PXU/2,wb=b.s*e.w*RW*PXU/2;
+    ctx.fillStyle='#7b2fd6';ctx.beginPath();ctx.moveTo(a.x-wa,a.y);ctx.lineTo(a.x-wa,a.y-ha);ctx.lineTo(a.x+wa,a.y-ha);ctx.lineTo(a.x+wa,a.y);ctx.fill();
+    ctx.fillStyle=k%2?'#ff3fa4':'#ff6fc0';ctx.beginPath();ctx.moveTo(a.x-wa,a.y-ha);ctx.lineTo(b.x-wb,b.y-hb);ctx.lineTo(b.x+wb,b.y-hb);ctx.lineTo(a.x+wa,a.y-ha);ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.6)';ctx.fillRect(a.x-wa,a.y-ha,wa*2,Math.max(1,ha*.12));return}
+  const lw=Math.max(1.5,a.s*40*H/2);
+  if(k%3===0){ctx.fillStyle='#4a5568';ctx.fillRect(a.x-lw*.4,a.y-ha,lw*.8,ha)}
+  ctx.strokeStyle='#e8eef8';ctx.lineWidth=lw;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(a.x,a.y-ha);ctx.lineTo(b.x,b.y-hb);ctx.stroke();
+  ctx.strokeStyle='#ffd23f';ctx.lineWidth=lw*.35;ctx.beginPath();ctx.moveTo(a.x,a.y-ha-lw*.2);ctx.lineTo(b.x,b.y-hb-lw*.2);ctx.stroke();
+}
+function drawTrail(ctx,list){ // grooves the board cuts in the snow behind her
+  const pt=q=>{const si=Math.floor(q.z/SEG)-Math.floor(P.z/SEG),s=list[si];if(si<1||!s)return null;return segScreen(s,(q.z%SEG)/SEG,q.x)};
+  ctx.lineCap='round';
+  for(let i=1;i<TRAIL.length;i++){const q0=TRAIL[i-1],q1=TRAIL[i];if(q0.x===null||q1.x===null)continue;const a=pt(q0),b=pt(q1);if(!a||!b)continue;
+    ctx.strokeStyle='rgba(120,160,205,.55)';ctx.lineWidth=Math.max(1.5,a.s*.05*RW*PXU);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+    ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=Math.max(1,a.s*.015*RW*PXU);ctx.beginPath();ctx.moveTo(a.x-a.s*.03*RW*PXU,a.y);ctx.lineTo(b.x-b.s*.03*RW*PXU,b.y);ctx.stroke()}
 }
 function drawBoss(ctx,s,fr,t){
   const b=boss,p=segScreen(s,fr,b.x),k=p.s;const y=p.y-k*(b.y)*H/2,w=k*.75*RW*PXU;
   // shadow on the snow
   ctx.fillStyle='rgba(30,60,110,.25)';ctx.beginPath();ctx.ellipse(p.x,p.y,w*.5,Math.max(1,w*.08),0,0,7);ctx.fill();
-  drawPedros(ctx,p.x,y+w*.18,w*.42,t);
+  if(!b.released)drawPedros(ctx,p.x,y+w*.24,w*.36,t,true);
   ctx.save();if(b.inv>0&&b.inv%6<3)ctx.filter='brightness(2.5)';drawBirdAt(ctx,p.x,y,w,t,false);ctx.restore();
   // ice armour, breaking off in phases
   if(!b.dead&&b.phase<2){ctx.save();ctx.globalAlpha=.75;ctx.fillStyle=grad(ctx,y-w*.3,y+w*.2,[[0,'#e6fbff'],[1,'#5fb6e8']]);
@@ -447,27 +523,36 @@ function drawBoss(ctx,s,fr,t){
   if(!b.dead&&b.phase===2){ctx.fillStyle='rgba(255,40,60,.8)';ctx.beginPath();ctx.arc(p.x-w*.33,y-w*.12,Math.max(1.5,w*.03),0,7);ctx.fill()}
   if(b.portal){const r=w*1.2*b.portal;for(let i=5;i>0;i--){ctx.fillStyle=`hsla(${(t*4+i*50)%360},90%,${45+i*6}%,.8)`;ctx.beginPath();ctx.ellipse(p.x,y,r*i/5,r*1.4*i/5,0,0,7);ctx.fill()}}
 }
-function drawDaniela(ctx,x,y,sc,lean,spin,t,crash){
+function drawDaniela(ctx,x,y,sc,lean,spin,t,crash,kind,air,grind){
   ctx.save();ctx.translate(x,y);ctx.scale(sc,sc);
   if(crash>0)ctx.rotate(Math.sin(crash*.5)*.8);
-  const sx=Math.cos(spin*Math.PI*2);ctx.scale(Math.abs(sx)<.15?.15*Math.sign(sx||1):sx,1);
-  ctx.rotate(lean*.22);
-  // board
-  ctx.fillStyle=grad(ctx,-6,2,[[0,'#ff5cf0'],[1,'#7b2fd6']]);ctx.beginPath();ctx.ellipse(0,0,25,5,0,0,7);ctx.fill();
-  ctx.fillStyle='#5cf2ff';ctx.fillRect(-20,-1,40,1.5);
-  // legs and boots
-  ctx.fillStyle='#3d5a2a';ctx.fillRect(-10,-24,7,20);ctx.fillRect(3,-24,7,20);ctx.fillStyle='#2a1a10';ctx.fillRect(-11,-6,9,5);ctx.fillRect(2,-6,9,5);
-  // cape behind
-  const wv=Math.sin(t*.3)*3;ctx.fillStyle='#c0262d';ctx.beginPath();ctx.moveTo(-11,-46);ctx.lineTo(11,-46);ctx.lineTo(14+wv,-16);ctx.lineTo(-14+wv,-16);ctx.fill();
-  ctx.fillStyle='#8f1a20';ctx.fillRect(-11,-46,22,3);
-  // arms out for balance
-  ctx.strokeStyle='#4f8a3a';ctx.lineWidth=5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-9,-42);ctx.lineTo(-22,-34-lean*6);ctx.moveTo(9,-42);ctx.lineTo(22,-34+lean*6);ctx.stroke();
-  ctx.fillStyle='#ffd3a8';ctx.beginPath();ctx.arc(-23,-34-lean*6,3,0,7);ctx.arc(23,-34+lean*6,3,0,7);ctx.fill();
-  // head from behind: blonde hair and a swinging ponytail
-  ctx.fillStyle='#f2c14e';ctx.beginPath();ctx.arc(0,-53,9,0,7);ctx.fill();
-  ctx.fillStyle='#d9a531';ctx.beginPath();ctx.arc(0,-50,7,0,Math.PI);ctx.fill();
-  const pt=Math.sin(t*.25)*4-lean*6;ctx.strokeStyle='#f2c14e';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(0,-58);ctx.quadraticCurveTo(pt,-50,pt*1.4,-38);ctx.stroke();
-  ctx.fillStyle='#ff3fa4';ctx.fillRect(-3,-61,6,3);
+  if(spin>0&&kind==='flip'){ctx.translate(0,-30);ctx.rotate(spin*Math.PI*2);ctx.translate(0,30)}
+  else if(spin>0&&kind==='spin'){const sx=Math.cos(spin*Math.PI*2);ctx.scale(Math.abs(sx)<.15?.15*Math.sign(sx||1):sx,1)}
+  ctx.rotate(lean*.25+(grind?.05:0));
+  const grab=spin>0&&kind==='grab',c=grab?10:air?5:3;   // how deep the knees bend
+  // the board: long deck across her stance, kicked-up nose and tail, bindings
+  ctx.fillStyle='#160c2b';ctx.beginPath();ctx.moveTo(-31,-3);ctx.quadraticCurveTo(-38,-4,-36,-10);ctx.lineTo(36,-10);ctx.quadraticCurveTo(38,-4,31,-3);ctx.closePath();ctx.fill();
+  ctx.fillStyle=grad(ctx,-11,-4,[[0,'#ff5cf0'],[1,'#7b2fd6']]);ctx.beginPath();ctx.moveTo(-30,-5);ctx.quadraticCurveTo(-35,-6,-34,-10);ctx.lineTo(34,-10);ctx.quadraticCurveTo(35,-6,30,-5);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#5cf2ff';ctx.fillRect(-26,-8.5,52,1.5);ctx.fillStyle='#ffd23f';ctx.fillRect(22,-9,6,2);ctx.fillRect(-28,-9,6,2);
+  ctx.fillStyle='#222';ctx.fillRect(-17,-12,9,4);ctx.fillRect(8,-12,9,4);
+  // legs: wide stance, bent knees
+  ctx.strokeStyle='#3d5a2a';ctx.lineWidth=7;ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.beginPath();ctx.moveTo(-12,-13);ctx.lineTo(-17,-24+c);ctx.lineTo(-5,-33+c);ctx.moveTo(12,-13);ctx.lineTo(16,-24+c);ctx.lineTo(5,-33+c);ctx.stroke();
+  ctx.fillStyle='#2a1a10';ctx.fillRect(-17,-15,10,5);ctx.fillRect(7,-15,10,5);
+  // jacket and cape
+  const wv=Math.sin(t*.3)*3-lean*4;ctx.fillStyle='#c0262d';ctx.beginPath();ctx.moveTo(-10,-50+c);ctx.lineTo(10,-50+c);ctx.lineTo(15+wv,-26+c);ctx.lineTo(-15+wv,-26+c);ctx.fill();
+  ctx.fillStyle='#8f1a20';ctx.fillRect(-10,-50+c,20,3);
+  // arms: front arm points down the board's nose, back arm up for balance (or grabbing the board)
+  ctx.strokeStyle='#4f8a3a';ctx.lineWidth=5;ctx.beginPath();
+  if(grab){ctx.moveTo(8,-46+c);ctx.lineTo(14,-30+c);ctx.lineTo(18,-12);ctx.moveTo(-8,-46+c);ctx.lineTo(-24,-52+c)}
+  else{ctx.moveTo(8,-46+c);ctx.lineTo(20,-42+c-lean*5);ctx.lineTo(30,-38+c-lean*8);ctx.moveTo(-8,-46+c);ctx.lineTo(-20,-44+c+lean*5);ctx.lineTo(-27,-50+c+lean*8)}
+  ctx.stroke();ctx.fillStyle='#ffd3a8';ctx.beginPath();
+  if(grab){ctx.arc(18,-12,3,0,7);ctx.arc(-24,-52+c,3,0,7)}else{ctx.arc(30,-38+c-lean*8,3,0,7);ctx.arc(-27,-50+c+lean*8,3,0,7)}ctx.fill();
+  // head from behind: blonde hair, pink headband, swinging ponytail
+  ctx.fillStyle='#f2c14e';ctx.beginPath();ctx.arc(0,-57+c,8.5,0,7);ctx.fill();
+  ctx.fillStyle='#d9a531';ctx.beginPath();ctx.arc(0,-54+c,6.5,0,Math.PI);ctx.fill();
+  ctx.fillStyle='#ff3fa4';ctx.fillRect(-8.5,-62+c,17,3);
+  const pt=Math.sin(t*.25)*4-lean*7;ctx.strokeStyle='#f2c14e';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(0,-62+c);ctx.quadraticCurveTo(pt,-54+c,pt*1.5,-42+c);ctx.stroke();
   ctx.restore();
 }
 function drawPlayer(ctx,t){
@@ -476,9 +561,9 @@ function drawPlayer(ctx,t){
   const air=Math.max(0,P.y-groundY(z));const y=g.y-g.s*air*H/2;
   if(P.fall){const k=Math.min(1,P.fall/40);ctx.globalAlpha=1-k}
   // shadow shows how high she is
-  if(!segAt(z).gap){ctx.fillStyle='rgba(30,60,110,.28)';ctx.beginPath();ctx.ellipse(g.x,g.y,26*sc*(1-Math.min(.6,air/2000)),5*sc,0,0,7);ctx.fill()}
+  if(!segAt(z).gap){ctx.fillStyle='rgba(30,60,110,.28)';ctx.beginPath();ctx.ellipse(g.x,g.y,36*sc*(1-Math.min(.6,air/2000)),5*sc,0,0,7);ctx.fill()}
   if(P.inv>0&&P.crash<=0&&Math.floor(P.inv/4)%2===0){ctx.globalAlpha=1;return}
-  drawDaniela(ctx,g.x,y,sc,P.lean,P.trick/26,t,P.crash);ctx.globalAlpha=1;
+  drawDaniela(ctx,g.x,y,sc,P.lean,P.trick/26,t,P.crash,P.tkind,P.air,P.grind);ctx.globalAlpha=1;
   P._sx=g.x;P._sy=y;P._sc=sc;
 }
 function drawFX(ctx,t){
@@ -486,9 +571,12 @@ function drawFX(ctx,t){
     if(f.k==='line'){const a=f.x*6.283,r0=H*(.25+f.y*.2)+(8-f.life)*14,r1=r0+H*.25;ctx.strokeStyle='rgba(255,255,255,'+(f.life/10)+')';ctx.lineWidth=1.5;
       ctx.beginPath();ctx.moveTo(W/2+Math.cos(a)*r0,H*.45+Math.sin(a)*r0*.7);ctx.lineTo(W/2+Math.cos(a)*r1,H*.45+Math.sin(a)*r1*.7);ctx.stroke();continue}
     const sx=(P._sx||W/2)+f.x*(P._sc||1)*2,sy=(P._sy||H*.85)+f.y*(P._sc||1)*2;
-    ctx.fillStyle=f.k==='ice'?'rgba(170,230,255,.9)':'rgba(255,255,255,.9)';
+    if(f.k==='heart'){const hx=(P._sx+(ped&&ped._sx||P._sx))/2+f.x*3,hy=Math.min(P._sy,ped&&ped._sy||P._sy)-20-(70-f.life)*.8;ctx.globalAlpha=Math.min(1,f.life/20);ctx.fillStyle='#ff3fa4';
+      ctx.beginPath();ctx.arc(hx-3,hy,3.5,0,7);ctx.arc(hx+3,hy,3.5,0,7);ctx.moveTo(hx-6.5,hy+1);ctx.lineTo(hx,hy+8);ctx.lineTo(hx+6.5,hy+1);ctx.fill();ctx.globalAlpha=1;continue}
+    if(f.k==='poof'){if(ped&&ped._sx){ctx.fillStyle='rgba(255,255,255,'+(f.life/30)+')';const r=(30-f.life)*.9;ctx.beginPath();ctx.ellipse(ped._sx,ped._sy+20,r*1.6,r*.5,0,0,7);ctx.fill()}continue}
+    ctx.fillStyle=f.k==='ice'?'rgba(170,230,255,.9)':f.k==='spark'?((f.life>>1)%2?'#ffd23f':'#ffffff'):'rgba(255,255,255,.9)';
     if(f.bx){ctx.fillRect(W/2+f.x*6,H*.35+f.y*6,3,3);continue}
-    ctx.fillRect(sx,sy,2.5,2.5);
+    ctx.fillRect(sx,sy,f.r||2.5,f.r||2.5);
   }
   // floating trick text
   // small and up in the sky, never over the slope (only the newest one)
@@ -547,11 +635,11 @@ const MODE={
   init:(api,opts)=>reset(api,opts),
   update,render,action,icon,
   hitBoss:(api,n)=>{if(boss){boss.inv=0;hit(api,n)}},
-  clearFrames:220,noCutscenes:true,
+  clearFrames:400,noCutscenes:true,
   get boss(){return boss},get player(){return P},
   get autopilot(){return autopilot},set autopilot(v){autopilot=v},
-  get entities(){return E},
-  get state(){return{z:pz(),seg:Math.floor(pz()/SEG),N,BOSS_SEG,CP_SEG,fall:P&&P.fall,air:P&&P.air,speed:P&&P.speed,x:P&&P.x,tricks:P&&P.tricks,intro:introT<200,ents:E.length}},
+  get entities(){return E},get bossSeg(){return BOSS_SEG},get ped(){return ped},get rescued(){return !!(ped&&ped.land>20)},
+  get state(){return{z:pz(),seg:Math.floor(pz()/SEG),N,BOSS_SEG,CP_SEG,fall:P&&P.fall,air:P&&P.air,speed:P&&P.speed,x:P&&P.x,tricks:P&&P.tricks,grinds:P&&P.grinds,grind:!!(P&&P.grind),intro:introT<200,ents:E.length}},
   get trackLength(){return N},
 };
 

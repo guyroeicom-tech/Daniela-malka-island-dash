@@ -14,6 +14,8 @@ const ok = (name, cond, info = '') => { if (cond) { pass++; console.log('  ✔ '
 
 async function open(browser, ctxOpts = {}) {
   const ctx = await browser.newContext(ctxOpts);
+  // the like counter is an outside service: stub it so tests never depend on the network
+  await ctx.route('https://abacus.jasoncameron.dev/**', r => r.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: '{"value":7}'}));
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -217,6 +219,43 @@ async function playLevel(page, index, limitMs = 150000) {
     await ctx.close();
   }
 
+  // ---------- 2c. like counter + share ----------
+  console.log('\n[2c] Like counter, share');
+  {
+    let count = 41, hits = 0;
+    const ctx0 = await browser.newContext({viewport: {width: 1280, height: 720}, permissions: ['clipboard-read', 'clipboard-write']});
+    await ctx0.route('https://abacus.jasoncameron.dev/**', r => { const u = r.request().url(); if (u.includes('/hit/')) { hits++; count++; }
+      r.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify({value: count})}); });
+    const page = await ctx0.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await page.goto(URL); await page.waitForFunction(() => DX_STATE.state === 'title'); await page.waitForTimeout(300);
+    const gh = await page.getAttribute('#ghBtn', 'href');
+    ok('GitHub button links to the repo in a new tab', gh === 'https://github.com/guyroeicom-tech/Daniela-malka-island-dash' && (await page.getAttribute('#ghBtn', 'target')) === '_blank');
+    ok('menu shows only "loved it" and share (no stars)', await page.isVisible('#likeBtn') && await page.isVisible('#shareBtn') && !(await page.$('#stars')));
+    ok('shows the shared like total from the counter', (await page.textContent('#likeBtn')).includes('41'), await page.textContent('#likeBtn'));
+    await page.click('#likeBtn'); await page.waitForTimeout(300);
+    ok('like adds one to the shared counter', hits === 1 && (await page.textContent('#likeBtn')).includes('42') && (await page.textContent('#likeBtn')).includes('❤️'), await page.textContent('#likeBtn'));
+    await page.click('#likeBtn'); await page.waitForTimeout(300);
+    ok('a second click does not add another like', hits === 1);
+    await page.reload(); await page.waitForFunction(() => DX_STATE.state === 'title'); await page.waitForTimeout(300); await page.click('#likeBtn'); await page.waitForTimeout(300);
+    ok('after reload the like is remembered and not counted again', hits === 1 && (await page.textContent('#likeBtn')).includes('❤️'));
+    await page.evaluate(() => { window.__shared = null; navigator.share = d => { window.__shared = d; return Promise.resolve(); }; });
+    await page.click('#shareBtn'); await page.waitForTimeout(100);
+    const sh = await page.evaluate(() => window.__shared);
+    ok('share (phone) opens the share sheet with the game link', sh && sh.url && sh.url.endsWith('index.html') && sh.text.includes('Daniela'), JSON.stringify(sh));
+    await page.evaluate(() => { Object.defineProperty(navigator, 'share', {value: undefined, configurable: true}); });
+    await page.click('#shareBtn'); await page.waitForTimeout(200);
+    ok('share (computer) copies the link and says so', (await page.isVisible('#toast')) && (await page.evaluate(() => navigator.clipboard.readText())).includes('index.html'));
+    ok('no JS errors (social)', errors.length === 0, errors.join(' | '));
+    await ctx0.close();
+    // counter service down → the game must not care
+    const ctx1 = await browser.newContext(); await ctx1.route('https://abacus.jasoncameron.dev/**', r => r.abort());
+    const p1 = await ctx1.newPage(); const e1 = []; p1.on('pageerror', e => e1.push(e.message));
+    await p1.goto(URL); await p1.waitForFunction(() => DX_STATE.state === 'title'); await p1.click('#likeBtn'); await p1.waitForTimeout(300);
+    ok('counter offline: like still works, no number, no errors', (await p1.textContent('#likeBtn')).trim() === '❤️ אהבתי' && e1.length === 0, await p1.textContent('#likeBtn') + e1.join('|'));
+    ok('counter offline: game still starts', await p1.click('#newGame').then(() => p1.evaluate(() => DX_STATE.state === 'cutscene')));
+    await ctx1.close();
+  }
+
   // ---------- 2b. locked until finished ----------
   console.log('\n[2b] Decade save: unlocked only after finishing');
   {
@@ -277,6 +316,8 @@ async function playLevel(page, index, limitMs = 150000) {
   for (const dev of ['iPhone 13', 'iPhone 13 landscape']) {
     console.log(`\n[4] ${dev}`);
     const {page, errors, ctx} = await open(browser, {...devices[dev]});
+    const sb = await page.evaluate(() => ['likeBtn', 'shareBtn', 'ghBtn', 'newGame'].map(id => { const r = document.getElementById(id).getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(); return {id, in: r.top >= s.top - 1 && r.bottom <= s.bottom + 1 && r.left >= s.left - 1 && r.right <= s.right + 1, h: r.height}; }));
+    ok('menu (with like/share) fits inside the game screen', sb.every(b => b.in), JSON.stringify(sb));
     await page.tap('#newGame'); await page.waitForTimeout(400); await page.tap('#skip');
     await page.waitForTimeout(300);
     await page.tap('canvas').catch(() => page.tap('#stage'));

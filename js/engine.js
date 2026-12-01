@@ -230,12 +230,31 @@ function buildMap(level){
   });
   return rows;
 }
+const API={ // what a decade with its own game mode may use
+  get G(){return G},get S(){return S},get VIEW_COLS(){return VIEW_COLS},get L(){return L},
+  keys,kL:()=>kL(),kR:()=>kR(),kJ:()=>kJ(),
+  takeJump(){const j=jumpTap||(kJ()&&!API._jh);API._jh=kJ();jumpTap=false;return j},
+  SFX,tone:(...a)=>tone(...a),noise:(...a)=>noise(...a),playSong:m=>playSong(m),
+  showCap:t=>showCap(t),hideCap:()=>hideCap(),updButtons:()=>updButtons(),
+  get checkpoint(){return checkpoint},set checkpoint(v){checkpoint=v},
+  levelComplete:()=>levelComplete(),
+  loseLife(){G.lives--;if(G.lives<=0){gameOver()}else{const cp=checkpoint;startLevel(G.levelIndex,{keepCheckpoint:true});checkpoint=cp;G.state='play';playSong(L.music)}},
+  get god(){return !!G.god},
+};
 function startLevel(index,opts={}){
   G.levelIndex=index;L=G.level=DX.levels[index];
   canvas.width=L.tile*VIEW_COLS;canvas.height=L.res[1];ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
   if(L.render.resize)L.render.resize(canvas.width,canvas.height);
   levelReady=true;
   S=buildSprites(L);
+  if(L.mode){ // a decade with its own game style (2000: 3D snowboard run) runs its own world
+    if(!opts.keepCheckpoint){checkpoint=null;G.scoreAtStart=G.score}
+    map=[];cols=0;ents=[];shots=[];eshots=[];parts=[];boss=null;G.camLock=null;G.cam=0;
+    P=L.mode.init(API,{checkpoint});
+    hideMsg();hideCap();menuEl.hidden=true;skipEl.hidden=true;updButtons();
+    if(opts.cutscene&&CUTS[opts.cutscene]&&!L.mode.noCutscenes){startCutscene(opts.cutscene)}else{G.state='card';G.stT=0;playSong(null)}
+    return;
+  }
   const raw=buildMap(L);cols=raw[0].length;
   map=raw.map(r=>r.split('').map(c=>c==='#'||c==='='?c:'.'));
   ents=[];
@@ -289,6 +308,7 @@ function showCap(text){capEl.textContent=text;capEl.hidden=false}
 function hideCap(){capEl.hidden=true}
 function updButtons(){
   const fi=$('fire');if(!fi||!P)return;
+  if(L&&L.mode){const ic=L.mode.icon(API);if(fi.textContent!==ic)fi.textContent=ic;fi.classList.remove('off');return}
   const bw=boss&&!boss.dead&&P.bossW;
   const has=(bw==='laser')||(bw==='bow'&&P.arrows>0)||P.hasSword||P.missiles>0;
   fi.classList.toggle('off',!has);
@@ -356,6 +376,7 @@ function weapon(){
 }
 function attack(){
   if(G.state!=='play'||P.dead)return;
+  if(L.mode){L.mode.action(API);return}
   const w=weapon();
   if(w==='laser')fireLaser();else if(w==='bow')fireArrow();else if(w==='missile')fireMissile();else if(w==='sword')swingSword();else tone(160,.06,'square',.05);
 }
@@ -575,6 +596,7 @@ function update(){
     case'card':if(G.stT>150||(pressed&&G.stT>30)){G.state='play';G.stT=0;playSong(L.music);showMsg(L.name+'<br><small>'+L.tagline+'</small>',120)}return;
     case'paused':return;
     case'clear':
+      if(L.mode){L.mode.update(API,'clear',pressed);if(G.stT>(L.mode.clearFrames||160))warpToNext();return}
       P.vx=.08;P.face=1;P.vy+=.028;moveBody(P);P.anim+=.07;updateParts();
       if(G.stT===40)showMsg('שלב '+L.year+' הושלם! 🎉<br><small>בונוס אנרגיה: '+Math.round(P.energy)*20+'</small>',110);
       if(G.stT>160){if(L.boss&&L.outro){hideMsg();startCutscene(L.outro)}else warpToNext()}
@@ -582,6 +604,7 @@ function update(){
     case'over':if(G.stT>50&&keys.Escape){G.score=0;G.lives=3;showMenu()}else if(pressed&&G.stT>50)continueFrom(G.levelIndex);return;
     case'tbc':if(pressed&&G.stT>50){G.score=0;G.lives=3;showMenu()}return;
   }
+  if(L.mode){L.mode.update(API,'play',pressed);if(G.shake>0)G.shake--;if(G.warp){G.warp.t++;if(G.warp.t>60)G.warp=null}return}
   updatePlayer();updateEnts();if(boss)updateBoss();updateParts();
   if(G.camLock!==null)G.cam+=(G.camLock-G.cam)*.1;
   else if(!P.dead)G.cam=Math.max(G.cam,Math.min(cols-VIEW_COLS,P.x-camOff()));
@@ -682,6 +705,13 @@ function drawCutscene(){
 }
 function render(){
   if(!L){ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);return}
+  if(L.mode){
+    ctx.save();if(G.shake>0)ctx.translate((Math.random()*4|0)-2,(Math.random()*4|0)-2);
+    L.mode.render(ctx,API,G.state);ctx.restore();
+    if(G.state==='card')L.render.card(ctx,L,G.stT);
+    if(G.warp)L.render.warpIn(ctx,L,G.warp.t);
+    return;
+  }
   ctx.save();
   if(G.shake>0)ctx.translate((Math.random()*4|0)-2,(Math.random()*4|0)-2);
   drawWorld();
@@ -713,8 +743,8 @@ addEventListener('load',async()=>{
 window.DX_TEST={
   start:(i,cs)=>{G.score=0;G.lives=3;startLevel(i,{cutscene:cs||null})},
   play:()=>{if(G.state==='card'){G.state='play';playSong(L.music)}},
-  get player(){return P},get viewCols(){return VIEW_COLS},get boss(){return boss},get ents(){return ents},get cols(){return cols},get map(){return map},
-  god:(on)=>{G.god=on},hitBoss:(n)=>{if(boss){boss.inv=0;hitBoss(n)}},skipCut:()=>endCutscene(),
+  get player(){return P},get viewCols(){return VIEW_COLS},get boss(){return L&&L.mode?L.mode.boss:boss},get mode(){return L&&L.mode},api:API,get ents(){return ents},get cols(){return cols},get map(){return map},
+  god:(on)=>{G.god=on},hitBoss:(n)=>{if(L&&L.mode){L.mode.hitBoss&&L.mode.hitBoss(API,n);return}if(boss){boss.inv=0;hitBoss(n)}},skipCut:()=>endCutscene(),
   solid,tileAt,ROWS,
 };
 })();

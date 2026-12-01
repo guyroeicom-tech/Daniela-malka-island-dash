@@ -41,6 +41,10 @@ function staticChecks() {
     ok(`${id}: unique id`, !years.has(id)); years.add(id);
     ok(`${id}: has name, res, tile, renderer, music`, L.name && L.res && L.tile && L.render && L.music && L.bossMusic);
     ok(`${id}: res = 16 cols x 9 rows of tiles`, L.res[0] === L.tile * 16 && L.res[1] === L.tile * 9, L.res + ' / ' + L.tile);
+    if (L.mode) { // a decade with its own game style (2000: 3D downhill)
+      ok(`${id}: 3D run has a long track, a boss and its own update/render`, L.mode.trackLength > 1000 && L.boss && L.boss.hp > 0 && typeof L.mode.update === 'function' && typeof L.mode.render === 'function', 'len ' + L.mode.trackLength);
+      continue;
+    }
     let bad = [], zCount = 0, width = 0;
     L.chunks.forEach((c, ci) => {
       if (c.length !== 9) bad.push(`chunk ${ci} has ${c.length} rows`);
@@ -101,6 +105,78 @@ async function playLevel(page, index, limitMs = 150000) {
       }
     }, 16);
   }), {index, limitMs});
+}
+
+// ---------- bot for 3D decades: autopilot steers, jumps gaps and does tricks; X throws at the boss ----------
+async function playMode(page, index, {god = true, fromSeg = 0, limitMs = 150000} = {}) {
+  return page.evaluate(({index, god, fromSeg, limitMs}) => new Promise(resolve => {
+    const T = DX_TEST, G = DX_STATE;
+    if (fromSeg) { DX_STATE.levelIndex = index; T.api.checkpoint = {seg: fromSeg}; T.start(index, null); T.api.checkpoint = {seg: fromSeg}; G.lives = 3; T.api.loseLife(); G.lives = 3; }
+    else T.start(index, null);
+    T.god(god); T.play(); T.mode.autopilot = true;
+    const lives = G.lives, key = (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {code}));
+    let fell = false, bossSeen = false, maxSeg = 0, tricks = 0, i = 0;
+    const t0 = performance.now();
+    const iv = setInterval(() => {
+      i++;
+      if (G.state === 'paused') { key('KeyP', true); key('KeyP', false); }
+      if (G.state === 'play') {
+        const st = T.mode.state; maxSeg = Math.max(maxSeg, st.seg); tricks = st.tricks || tricks;
+        if (st.fall) fell = true;
+        const b = T.boss; if (b && !b.dead) { bossSeen = true; if (i % 12 === 0) { key('KeyX', true); key('KeyX', false); } }
+      }
+      const lost = G.lives < lives;
+      const done = G.state === 'clear' || G.state === 'tbc' || G.state === 'card' && G.levelIndex !== index;
+      if (done || lost || performance.now() - t0 > limitMs) {
+        clearInterval(iv); T.mode.autopilot = false; T.god(false);
+        resolve({cleared: done && !lost, fell, lost, bossSeen, maxSeg, tricks, state: G.state, energy: T.player && Math.round(T.player.energy), secs: Math.round((performance.now() - t0) / 1000)});
+      }
+    }, 16);
+  }), {index, god, fromSeg, limitMs});
+}
+
+async function modeChecks(page, i, id) {
+  const ev = (f, a) => page.evaluate(f, a);
+  await ev(i => { DX_TEST.start(i, null); DX_TEST.play(); }, i);
+  ok(`${id}: 3D run starts with the bird flying off with Pedros`, await ev(() => DX_TEST.mode.state.intro));
+  await page.waitForTimeout(4000);
+  const a = await ev(() => DX_TEST.mode.state);
+  ok(`${id}: board starts sliding downhill on its own`, a.speed > 20 && a.seg > 10, JSON.stringify(a));
+  await page.keyboard.down('ArrowLeft'); await page.waitForTimeout(500); await page.keyboard.up('ArrowLeft');
+  const b = await ev(() => DX_TEST.mode.state);
+  ok(`${id}: ◀ steers left`, b.x < a.x - .1, a.x + ' → ' + b.x);
+  await page.keyboard.press('Space'); await page.waitForTimeout(80);
+  ok(`${id}: ▲ jumps`, await ev(() => DX_TEST.mode.state.air));
+  await page.keyboard.press('KeyX'); await page.waitForTimeout(60);
+  ok(`${id}: X in the air starts a trick`, await ev(() => !!DX_TEST.player.trick));
+  await page.waitForTimeout(1500);
+  const p0 = await ev(() => ({boost: DX_TEST.player.boost, tricks: DX_TEST.mode.state.tricks}));
+  ok(`${id}: a landed trick fills the boost meter`, p0.tricks > 0 && p0.boost >= 25, JSON.stringify(p0));
+  if (SHOTS) await page.screenshot({path: `${shotDir}/${id}-play.png`});
+  // boost: X on the ground (or Shift) burns the meter for a big burst of speed
+  await ev(() => { DX_TEST.player.boost = 100; DX_TEST.player.x = 0; });
+  await page.waitForFunction(() => !DX_TEST.mode.state.air, null, {timeout: 3000}).catch(() => {});
+  const s0 = await ev(() => DX_TEST.mode.state.speed);
+  await page.keyboard.down('ShiftLeft'); await page.waitForTimeout(50); await page.keyboard.up('ShiftLeft');
+  await page.waitForTimeout(1500);
+  const bo = await ev(() => ({on: DX_TEST.player.boostT > 0, meter: DX_TEST.player.boost, speed: DX_TEST.mode.state.speed}));
+  ok(`${id}: Shift starts BOOST, speed above normal top speed`, bo.on && bo.speed > 150 && bo.speed > s0, JSON.stringify(bo) + ' from ' + s0);
+  ok(`${id}: boost drains the meter`, bo.meter < 100, JSON.stringify(bo));
+  if (SHOTS) await page.screenshot({path: `${shotDir}/${id}-boost.png`});
+  await page.waitForFunction(() => DX_TEST.player.boostT <= 0, null, {timeout: 6000}).catch(() => {});
+  ok(`${id}: boost ends when the meter is empty`, await ev(() => DX_TEST.player.boostT <= 0 && DX_TEST.player.boost < 1));
+  await ev(() => { DX_TEST.player.boost = 10; });
+  await page.keyboard.press('KeyB'); await page.waitForTimeout(100);
+  ok(`${id}: no boost with an almost empty meter`, await ev(() => DX_TEST.player.boostT <= 0));
+  // boss in view and beatable with X only (no god mode)
+  const f = await playMode(page, i, {god: false, fromSeg: 1600, limitMs: 60000});
+  ok(`${id}: boss beatable with X only, without losing a life`, f.bossSeen && f.cleared && !f.lost, JSON.stringify(f));
+  if (SHOTS) {
+    await playMode(page, i, {god: true, fromSeg: 1600, limitMs: 5000});
+    await ev(() => { DX_TEST.mode.autopilot = true; DX_TEST.god(true); });
+    await page.waitForTimeout(1500); await page.screenshot({path: `${shotDir}/${id}-boss.png`});
+    await ev(() => { DX_TEST.mode.autopilot = false; DX_TEST.god(false); });
+  }
 }
 
 (async () => {
@@ -283,7 +359,10 @@ async function playLevel(page, index, limitMs = 150000) {
   {
     const {page, errors, ctx} = await open(browser, {viewport: {width: 1280, height: 720}});
     for (let i = 0; i < ids.length; i++) {
-      const r = await playLevel(page, i);
+      const isMode = await page.evaluate(i => !!DX.levels[i].mode, i);
+      if (isMode) await modeChecks(page, i, ids[i]);
+      const r = isMode ? await playMode(page, i) : await playLevel(page, i);
+      if (isMode) ok(`${ids[i]}: bot rode the whole mountain and did tricks`, r.maxSeg > 1500 && r.tricks > 0, JSON.stringify(r));
       ok(`${ids[i]}: bot reached the boss`, r.bossSeen, JSON.stringify(r));
       ok(`${ids[i]}: never fell into a pit`, !r.fell, 'at x=' + r.maxX);
       ok(`${ids[i]}: boss beaten and level cleared (${r.secs}s)`, r.cleared, JSON.stringify(r));
@@ -294,7 +373,7 @@ async function playLevel(page, index, limitMs = 150000) {
         if (i < ids.length - 1) ok(`${ids[i]}: time portal leads to ${ids[i + 1]}`, after.s === 'card' && after.i === i + 1, JSON.stringify(after));
         else ok(`${ids[i]}: last decade shows "to be continued"`, after.s === 'tbc', JSON.stringify(after));
       }
-      if (SHOTS) {
+      if (SHOTS && !isMode) {
         await page.evaluate(i => { DX_TEST.start(i, null); DX_TEST.play(); }, i);
         await page.waitForTimeout(600);
         await page.evaluate(() => { DX_TEST.player.x = 40; });
@@ -360,6 +439,15 @@ async function playLevel(page, index, limitMs = 150000) {
       ok('portrait: zoomed in, game screen almost square (big)', z.vc <= 10 && z.h >= z.w * .85 && z.h > 330, JSON.stringify(z));
       await page.evaluate(() => DX_STATE.state === 'paused' && dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyP'})));
       for (let i = 0; i < ids.length; i++) {
+        if (await page.evaluate(i => !!DX.levels[i].mode, i)) {
+          const r = await playMode(page, i);
+          ok(`portrait: bot finishes ${ids[i]} (3D run)`, r.cleared && !r.fell, JSON.stringify(r));
+          await page.waitForTimeout(500);
+          const f = await playMode(page, i, {god: false, fromSeg: 1600, limitMs: 60000});
+          ok(`portrait: ${ids[i]} boss beatable with X only, without losing a life`, f.cleared && !f.lost, JSON.stringify(f));
+          if (SHOTS) { await page.evaluate(i => { DX_TEST.start(i, null); DX_TEST.play(); DX_TEST.mode.autopilot = true; }, i); await page.waitForTimeout(6000); await page.screenshot({path: `${shotDir}/${ids[i]}-portrait.png`}); await page.evaluate(() => DX_TEST.mode.autopilot = false); }
+          continue;
+        }
         const r = await playLevel(page, i);
         ok(`portrait: bot finishes ${ids[i]} in the zoomed view`, r.cleared && !r.fell, JSON.stringify(r));
         await page.waitForTimeout(500);

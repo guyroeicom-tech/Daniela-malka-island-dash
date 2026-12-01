@@ -1,0 +1,244 @@
+// Daniela Extreme — release test suite.
+// Run:  node tests/run-tests.js            (all tests)
+//       node tests/run-tests.js --shots    (also saves screenshots to tests/shots/)
+// Must pass 100% before any push to GitHub.
+const {chromium, devices} = require('playwright');
+const path = require('path'), fs = require('fs');
+const URL = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const SHOTS = process.argv.includes('--shots');
+const shotDir = path.join(__dirname, 'shots');
+if (SHOTS) fs.mkdirSync(shotDir, {recursive: true});
+
+let pass = 0, fail = 0;
+const ok = (name, cond, info = '') => { if (cond) { pass++; console.log('  ✔ ' + name); } else { fail++; console.log('  ✘ ' + name + (info ? '  → ' + info : '')); } };
+
+async function open(browser, ctxOpts = {}) {
+  const ctx = await browser.newContext(ctxOpts);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(URL);
+  await page.waitForFunction(() => window.DX_STATE && window.DX_STATE.state === 'title', null, {timeout: 10000});
+  return {ctx, page, errors};
+}
+
+// ---------- 1. static level data checks (no browser) ----------
+function staticChecks() {
+  console.log('\n[1] Level data');
+  const levels = [];
+  global.window = global; global.DX = {registerLevel: l => levels.push(l)};
+  const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+  const files = [...html.matchAll(/src="(levels\/[^"]+)"/g)].map(m => m[1]);
+  ok('index.html loads at least one decade file', files.length > 0);
+  for (const f of files) require(path.resolve(__dirname, '..', f));
+  const ENT = 'fmsbrxkcKSMpZG', TILES = '.#=';
+  const years = new Set();
+  for (const L of levels) {
+    const id = L.id;
+    ok(`${id}: unique id`, !years.has(id)); years.add(id);
+    ok(`${id}: has name, res, tile, renderer, music`, L.name && L.res && L.tile && L.render && L.music && L.bossMusic);
+    ok(`${id}: res = 16 cols x 9 rows of tiles`, L.res[0] === L.tile * 16 && L.res[1] === L.tile * 9, L.res + ' / ' + L.tile);
+    let bad = [], zCount = 0, width = 0;
+    L.chunks.forEach((c, ci) => {
+      if (c.length !== 9) bad.push(`chunk ${ci} has ${c.length} rows`);
+      c.forEach((r, ri) => {
+        if (r.length !== c[0].length) bad.push(`chunk ${ci} row ${ri} width ${r.length}≠${c[0].length}`);
+        for (const ch of r) if (!ENT.includes(ch) && !TILES.includes(ch)) bad.push(`chunk ${ci} row ${ri} unknown '${ch}'`);
+        zCount += (r.match(/Z/g) || []).length;
+      });
+      width += c[0].length;
+    });
+    ok(`${id}: every chunk is 9 rows of equal width, known symbols only`, bad.length === 0, bad.slice(0, 3).join('; '));
+    ok(`${id}: exactly one boss marker Z`, zCount === 1, 'found ' + zCount);
+    ok(`${id}: first chunk starts on solid ground`, L.chunks[0][7][0] === '#' && L.chunks[0][7][1] === '#');
+    const last = L.chunks[L.chunks.length - 1];
+    ok(`${id}: boss arena is at least 16 wide with no pits`, last[0].length >= 16 && !last[7].includes('.'));
+    // every pit must be crossable: max 4 tiles normally (cloud chunk may be wider)
+    const row7 = L.chunks.map(c => c[7]).join('');
+    const pits = [...row7.matchAll(/\.+/g)].map(m => m[0].length);
+    const hasCloud = L.chunks.some(c => c.join('').includes('c'));
+    const maxPit = Math.max(0, ...pits);
+    ok(`${id}: pits are jumpable (widest ${maxPit})`, maxPit <= 4 || (hasCloud && maxPit <= 14));
+    ok(`${id}: level length ${width} tiles is reasonable`, width > 120 && width < 600);
+  }
+  return levels.map(l => l.id);
+}
+
+// ---------- bot that plays a level (god mode only stops damage; pits still kill) ----------
+async function playLevel(page, index, limitMs = 150000) {
+  return page.evaluate(({index, limitMs}) => new Promise(resolve => {
+    const T = DX_TEST, G = DX_STATE;
+    T.start(index, null); T.god(true); T.play();
+    const key = (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {code}));
+    key('ArrowRight', true);
+    let jumpHeld = false, lastX = 0, stuck = 0, frames = 0, fell = false, bossSeen = false, maxX = 0;
+    const solid = (x, y) => T.solid(x, y) || T.tileAt(x, y) === '=';
+    const t0 = performance.now();
+    const iv = setInterval(() => {
+      frames++;
+      if (G.state === 'paused') { key('KeyP', true); key('KeyP', false); }
+      const P = T.player;
+      if (G.state === 'play' && P && !P.dead) {
+        maxX = Math.max(maxX, P.x);
+        if (P.y > 8.5) fell = true;
+        const front = P.x + P.w, feet = P.y + P.h;
+        const wall = [0.25, 0.7, 1.1].some(d => T.solid(front + d, feet - 0.3) || T.solid(front + d, feet - 1.2));
+        let gap = false;
+        if (P.onGround) { gap = true; for (let y = Math.floor(feet); y < T.ROWS; y++) if (solid(front + 0.35, y + 0.1)) { gap = false; break; } }
+        if (Math.abs(P.x - lastX) < 0.01) stuck++; else stuck = 0; lastX = P.x;
+        const want = (P.onGround && (wall || gap || stuck > 20)) || (!P.onGround && jumpHeld && (P.vy < 0 || P.ride === 'cloud'));
+        if (want !== jumpHeld) { key('Space', want); jumpHeld = want; }
+        if (P.onGround && jumpHeld && !(wall || gap)) { key('Space', false); jumpHeld = false; }
+        if (T.boss) { bossSeen = true; if (!T.boss.dead && frames % 30 === 0) T.hitBoss(1); }
+      }
+      const done = G.state === 'clear' || G.state === 'cutscene' || G.state === 'tbc' || G.state === 'card' && G.levelIndex !== index;
+      if (done || fell || performance.now() - t0 > limitMs) {
+        clearInterval(iv); key('ArrowRight', false); key('Space', false); T.god(false);
+        resolve({cleared: done && !fell, fell, bossSeen, maxX: Math.round(maxX), cols: T.cols, state: G.state, secs: Math.round((performance.now() - t0) / 1000)});
+      }
+    }, 16);
+  }), {index, limitMs});
+}
+
+(async () => {
+  const ids = staticChecks();
+  const browser = await chromium.launch();
+
+  // ---------- 2. desktop flow ----------
+  console.log('\n[2] Desktop: menu, intro, pause, weapons');
+  {
+    const {page, errors, ctx} = await open(browser, {viewport: {width: 1280, height: 720}});
+    ok('title menu visible with "new game" button', await page.isVisible('#newGame'));
+    ok('touch controls hidden on desktop', !(await page.isVisible('#controls')));
+    ok('levels registered in year order', JSON.stringify(await page.evaluate(() => DX.levels.map(l => l.id))) === JSON.stringify([...ids].sort()));
+    if (SHOTS) await page.screenshot({path: shotDir + '/menu.png'});
+    await page.click('#newGame');
+    await page.waitForTimeout(300);
+    ok('new game starts the kidnap intro', await page.evaluate(() => DX_STATE.state === 'cutscene'));
+    ok('intro caption shown and names Pedros', (await page.textContent('#cap')).includes('פדרוס'));
+    ok('skip button visible during intro', await page.isVisible('#skip'));
+    await page.waitForTimeout(3200);
+    if (SHOTS) await page.screenshot({path: shotDir + '/intro-kidnap.png'});
+    ok('intro advanced to the bird grab', (await page.textContent('#cap')).includes('ציפור'));
+    await page.click('#skip');
+    await page.waitForTimeout(200);
+    ok('skip goes to the year card', await page.evaluate(() => DX_STATE.state === 'card'));
+    ok('skip button hidden after intro', !(await page.isVisible('#skip')));
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => DX_STATE.state === 'play', null, {timeout: 4000}).catch(() => {});
+    ok('card → play', await page.evaluate(() => DX_STATE.state === 'play'));
+    const x0 = await page.evaluate(() => DX_TEST.player.x);
+    await page.keyboard.down('ArrowRight'); await page.waitForTimeout(700); await page.keyboard.up('ArrowRight');
+    ok('right arrow moves Daniela right', await page.evaluate(x0 => DX_TEST.player.x > x0 + 1, x0));
+    await page.keyboard.press('Space'); await page.waitForTimeout(150);
+    ok('space makes her jump', await page.evaluate(() => DX_TEST.player.vy < 0 || !DX_TEST.player.onGround));
+    await page.waitForTimeout(900);
+    await page.keyboard.press('KeyP');
+    ok('P pauses', await page.evaluate(() => DX_STATE.state === 'paused'));
+    const px = await page.evaluate(() => DX_TEST.player.x);
+    await page.waitForTimeout(400);
+    ok('nothing moves while paused', await page.evaluate(px => DX_TEST.player.x === px, px));
+    await page.keyboard.press('Enter');
+    ok('Enter resumes', await page.evaluate(() => DX_STATE.state === 'play'));
+    await page.click('#pauseBtn');
+    ok('pause button pauses', await page.evaluate(() => DX_STATE.state === 'paused'));
+    await page.click('#pauseBtn');
+    ok('pause button resumes', await page.evaluate(() => DX_STATE.state === 'play'));
+    // weapons
+    const sw = await page.evaluate(() => {
+      const P = DX_TEST.player; P.hasSword = true; P.face = 1;
+      const e = DX_TEST.ents.find(e => e.t === 's' && e.alive);
+      e.x = P.x + P.w + .3; e.y = P.y + P.h - e.h; e.vx = 0;
+      dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyZ'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyZ'}));
+      return !e.alive;
+    });
+    ok('Z swings the sword and kills an enemy in front', sw);
+    const ms = await page.evaluate(() => { const P = DX_TEST.player; P.missiles = 3; dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyX'})); dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyX'})); return P.missiles; });
+    ok('X fires a missile (ammo 3→2)', ms === 2);
+    await page.waitForTimeout(500); // let the sword swing finish
+    // getting hurt from behind pushes forward (old bug)
+    const kb = await page.evaluate(() => new Promise(r => { const P = DX_TEST.player; P.inv = 0; P.face = 1; const x = P.x;
+      const e = DX_TEST.ents.find(e => e.t === 's' && e.alive); e.x = P.x - .5; e.y = P.y + P.h - e.h; e.vx = 0;
+      setTimeout(() => r(P.x - x), 250); }));
+    ok('hit from behind knocks her forward, not backwards', kb > 0, 'dx=' + kb);
+    // die → respawn with one less life
+    const lives = await page.evaluate(() => new Promise(r => { const l = DX_STATE.lives; DX_TEST.player.inv = 0; DX_TEST.player.energy = 0.01;
+      const iv = setInterval(() => { if (DX_STATE.state === 'play' && !DX_TEST.player.dead && DX_STATE.lives === l - 1) { clearInterval(iv); r(true); } }, 50);
+      setTimeout(() => { clearInterval(iv); r(false); }, 5000); }));
+    ok('running out of energy costs a life and respawns', lives);
+    ok('no JS errors on desktop', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+
+  // ---------- 3. play every decade start to finish ----------
+  console.log('\n[3] Full play-through of every decade (bot)');
+  {
+    const {page, errors, ctx} = await open(browser, {viewport: {width: 1280, height: 720}});
+    for (let i = 0; i < ids.length; i++) {
+      const r = await playLevel(page, i);
+      ok(`${ids[i]}: bot reached the boss`, r.bossSeen, JSON.stringify(r));
+      ok(`${ids[i]}: never fell into a pit`, !r.fell, 'at x=' + r.maxX);
+      ok(`${ids[i]}: boss beaten and level cleared (${r.secs}s)`, r.cleared, JSON.stringify(r));
+      if (r.cleared) {
+        await page.waitForFunction(() => DX_STATE.state === 'cutscene' || DX_STATE.state === 'card' || DX_STATE.state === 'tbc', null, {timeout: 12000}).catch(() => {});
+        if (SHOTS) { await page.waitForTimeout(1200); await page.screenshot({path: `${shotDir}/${ids[i]}-outro.png`}); }
+        const after = await page.evaluate(() => new Promise(r => { const t0 = Date.now(); const iv = setInterval(() => { if (DX_STATE.state !== 'cutscene' && DX_STATE.state !== 'clear' || Date.now() - t0 > 15000) { clearInterval(iv); r({s: DX_STATE.state, i: DX_STATE.levelIndex}); } }, 100); }));
+        if (i < ids.length - 1) ok(`${ids[i]}: time portal leads to ${ids[i + 1]}`, after.s === 'card' && after.i === i + 1, JSON.stringify(after));
+        else ok(`${ids[i]}: last decade shows "to be continued"`, after.s === 'tbc', JSON.stringify(after));
+      }
+      if (SHOTS) {
+        await page.evaluate(i => { DX_TEST.start(i, null); DX_TEST.play(); }, i);
+        await page.waitForTimeout(600);
+        await page.evaluate(() => { DX_TEST.player.x = 40; });
+        await page.waitForTimeout(1200);
+        await page.screenshot({path: `${shotDir}/${ids[i]}-play.png`});
+        await page.evaluate(() => { DX_TEST.god(true); const z = DX_TEST.ents.find(e => e.t === 'Z'); DX_TEST.player.x = z ? z.x - 1 : DX_TEST.cols - 20; });
+        await page.waitForTimeout(3500);
+        await page.screenshot({path: `${shotDir}/${ids[i]}-boss.png`});
+        await page.evaluate(() => DX_TEST.god(false));
+      }
+    }
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dx-time-travel') || '{}'));
+    ok('progress saved: every decade unlocked', ids.every(id => (saved.unlocked || []).includes(id)), JSON.stringify(saved));
+    ok('no JS errors during play-throughs', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+
+  // ---------- 4. phones ----------
+  for (const dev of ['iPhone 13', 'iPhone 13 landscape']) {
+    console.log(`\n[4] ${dev}`);
+    const {page, errors, ctx} = await open(browser, {...devices[dev]});
+    await page.tap('#newGame'); await page.waitForTimeout(400); await page.tap('#skip');
+    await page.waitForTimeout(300);
+    await page.tap('canvas').catch(() => page.tap('#stage'));
+    await page.waitForFunction(() => DX_STATE.state === 'play', null, {timeout: 5000}).catch(() => {});
+    ok('tap through intro and card into play', await page.evaluate(() => DX_STATE.state === 'play'));
+    ok('touch controls visible', await page.isVisible('#controls'));
+    const vp = page.viewportSize();
+    const boxes = await page.evaluate(() => ['left', 'right', 'jump', 'sword', 'fire', 'pauseBtn', 'stage'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return {id, x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width}; }));
+    const off = boxes.filter(b => b.x < -1 || b.y < -1 || b.r > vp.width + 1 || b.b > vp.height + 1);
+    ok('all buttons and game fully on screen', off.length === 0, JSON.stringify(off));
+    const small = boxes.filter(b => ['left', 'right', 'jump'].includes(b.id) && b.w < 56);
+    ok('main buttons at least 56px', small.length === 0, JSON.stringify(small));
+    const st = boxes.find(b => b.id === 'stage');
+    ok('game uses most of the screen width or height', st.w > vp.width * .55 || (st.b - st.y) > vp.height * .5, JSON.stringify(st));
+    const over = (a, b) => a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y;
+    if (!dev.includes('landscape')) ok('portrait: buttons do not cover the game', !boxes.filter(b => b.id !== 'stage').some(b => over(b, st)));
+    const x0 = await page.evaluate(() => DX_TEST.player.x);
+    const rb = await page.$('#right'); const bb = await rb.boundingBox();
+    await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await page.mouse.down(); await page.waitForTimeout(600); await page.mouse.up();
+    ok('holding ▶ moves her right', await page.evaluate(x0 => DX_TEST.player.x > x0 + .8, x0));
+    await page.tap('#jump'); await page.waitForTimeout(120);
+    ok('▲ jumps', await page.evaluate(() => !DX_TEST.player.onGround));
+    if (SHOTS) { await page.waitForTimeout(500); await page.screenshot({path: `${shotDir}/${dev.replace(/ /g, '_')}.png`}); }
+    await page.tap('#pauseBtn');
+    ok('pause button works on phone', await page.evaluate(() => DX_STATE.state === 'paused'));
+    ok('no JS errors on ' + dev, errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+
+  await browser.close();
+  console.log(`\n${fail ? '❌' : '✅'} ${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });

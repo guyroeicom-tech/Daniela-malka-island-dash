@@ -42,7 +42,7 @@ function staticChecks() {
     ok(`${id}: has name, res, tile, renderer, music`, L.name && L.res && L.tile && L.render && L.music && L.bossMusic);
     ok(`${id}: res = 16 cols x 9 rows of tiles`, L.res[0] === L.tile * 16 && L.res[1] === L.tile * 9, L.res + ' / ' + L.tile);
     if (L.mode) { // a decade with its own game style (2000: 3D downhill)
-      ok(`${id}: 3D run has a long track, a boss and its own update/render`, L.mode.trackLength > 1000 && L.boss && L.boss.hp > 0 && typeof L.mode.update === 'function' && typeof L.mode.render === 'function', 'len ' + L.mode.trackLength);
+      ok(`${id}: 3D run has a long track, a boss and its own update/render`, L.mode.trackLength > (L.year === 2021 ? 300 : 1000) && L.boss && L.boss.hp > 0 && typeof L.mode.update === 'function' && typeof L.mode.render === 'function', 'len ' + L.mode.trackLength);
       continue;
     }
     let bad = [], zCount = 0, width = 0;
@@ -107,6 +107,67 @@ async function playLevel(page, index, limitMs = 150000) {
   }), {index, limitMs});
 }
 
+// ---------- 2021: side-view enduro bike ----------
+async function enduroChecks(page, i, id) {
+  const ev = (f, a) => page.evaluate(f, a);
+  await ev(i => { DX_TEST.start(i, null); DX_TEST.play(); }, i);
+  ok(`${id}: ride starts with the bird flying off with Pedros`, await ev(() => DX_TEST.mode.state.intro));
+  ok(`${id}: high-resolution canvas (720 high, smooth, not pixelated)`, await ev(() => { const c = document.querySelector('canvas'); return c.height === 720 && c.width >= 1280 && getComputedStyle(c).imageRendering !== 'pixelated'; }));
+  await page.waitForFunction(() => !DX_TEST.mode.state.intro, null, {timeout: 8000}).catch(() => {});
+  await page.keyboard.down('ArrowRight'); await page.waitForTimeout(1500);
+  const a = await ev(() => DX_TEST.mode.state);
+  ok(`${id}: ▶ is the throttle: the bike speeds up and rides forward`, a.speed > 6 && a.x > 700, JSON.stringify(a));
+  await page.keyboard.up('ArrowRight'); await page.keyboard.down('ArrowLeft'); await page.waitForTimeout(400); await page.keyboard.up('ArrowLeft');
+  const b = await ev(() => DX_TEST.mode.state);
+  ok(`${id}: ◀ brakes`, b.speed < a.speed - 2, a.speed + ' → ' + b.speed);
+  await page.keyboard.press('Space'); await page.waitForTimeout(80);
+  ok(`${id}: ▲ jumps`, await ev(() => DX_TEST.mode.state.air));
+  await page.keyboard.press('KeyC'); await page.waitForTimeout(60);
+  ok(`${id}: trick key (C) in the air starts a backflip`, await ev(() => DX_TEST.mode.state.flip));
+  await page.waitForFunction(() => !DX_TEST.mode.state.air, null, {timeout: 4000}).catch(() => {});
+  const f = await ev(() => ({...DX_TEST.mode.state, boost: DX_TEST.player.boost}));
+  ok(`${id}: the backflip lands and fills the nitro meter`, f.flips === 1 && f.crash === 0 && f.boost >= 25, JSON.stringify(f));
+  if (SHOTS) await page.screenshot({path: `${shotDir}/${id}-play.png`});
+  await page.keyboard.down('ArrowRight'); await page.waitForTimeout(500);
+  await page.keyboard.press('KeyC'); await page.waitForTimeout(150);
+  ok(`${id}: trick key (C) on the ground pulls a wheelie`, await ev(() => DX_TEST.mode.state.wheelie));
+  await page.waitForTimeout(1600);
+  ok(`${id}: a held wheelie scores as a trick`, await ev(() => DX_TEST.mode.state.wheelies >= 1));
+  // nitro: Shift (or X / ⚡) burns the meter for extra speed
+  await ev(() => { DX_TEST.player.boost = 100; });
+  const s0 = await ev(() => DX_TEST.mode.state.speed);
+  await page.keyboard.down('ShiftLeft'); await page.waitForTimeout(50); await page.keyboard.up('ShiftLeft');
+  await page.waitForTimeout(1300);
+  const bo = await ev(() => ({on: DX_TEST.player.boostT > 0, meter: DX_TEST.player.boost, speed: DX_TEST.mode.state.speed}));
+  ok(`${id}: Shift starts NITRO, faster than the normal top speed`, bo.on && bo.speed > 10.5, JSON.stringify(bo) + ' from ' + s0);
+  ok(`${id}: nitro drains the meter`, bo.meter < 100, JSON.stringify(bo));
+  if (SHOTS) await page.screenshot({path: `${shotDir}/${id}-boost.png`});
+  await page.keyboard.up('ArrowRight');
+  await page.waitForFunction(() => DX_TEST.player.boostT <= 0, null, {timeout: 6000}).catch(() => {});
+  await ev(() => { DX_TEST.player.boost = 10; });
+  await page.keyboard.press('KeyB'); await page.waitForTimeout(100);
+  ok(`${id}: no nitro with an almost empty meter`, await ev(() => DX_TEST.player.boostT <= 0));
+  // every water gap can be jumped with the throttle alone (no nitro, no god mode)
+  const gaps = await ev(() => DX_TEST.mode.gaps);
+  for (const g of gaps) {
+    const r = await page.evaluate(({i, g}) => new Promise(res => { const T = DX_TEST, G = DX_STATE;
+      G.levelIndex = i; T.start(i, null); T.api.checkpoint = {seg: g.seg - 2}; G.lives = 3; T.api.loseLife(); G.lives = 3; T.play(); T.god(false); T.mode.autopilot = true;
+      const lives = G.lives, t0 = Date.now(); let fell = false;
+      const iv = setInterval(() => { const st = T.mode.state; T.player.boost = 0; if (st.fall) fell = true;
+        if (st.gaps > 0 || fell || G.lives < lives || Date.now() - t0 > 15000) { clearInterval(iv); T.mode.autopilot = false; res({cleared: st.gaps > 0, fell, mega: g.mega, x: Math.round(st.x)}); } }, 16); }), {i, g});
+    ok(`${id}: water gap at ${g.seg}${g.mega ? ' (MEGA JUMP)' : ''} clears on the throttle alone, no nitro`, r.cleared && !r.fell, JSON.stringify(r));
+  }
+  // boss: rockets with X only, no god mode
+  const fb = await playMode(page, i, {god: false, fromSeg: 'boss', limitMs: 60000});
+  ok(`${id}: robo-bird beatable with X (rockets) only, without losing a life`, fb.bossSeen && fb.cleared && !fb.lost, JSON.stringify(fb));
+  if (SHOTS) {
+    await playMode(page, i, {god: true, fromSeg: 'boss', limitMs: 7000});
+    await ev(() => { DX_TEST.mode.autopilot = true; DX_TEST.god(true); });
+    await page.waitForTimeout(800); await page.screenshot({path: `${shotDir}/${id}-boss.png`});
+    await ev(() => { DX_TEST.mode.autopilot = false; DX_TEST.god(false); });
+  }
+}
+
 // ---------- bot for 3D decades: autopilot steers, jumps gaps and does tricks; X throws at the boss ----------
 async function playMode(page, index, {god = true, fromSeg = 0, limitMs = 150000} = {}) {
   return page.evaluate(({index, god, fromSeg, limitMs}) => new Promise(resolve => {
@@ -130,13 +191,14 @@ async function playMode(page, index, {god = true, fromSeg = 0, limitMs = 150000}
       const done = G.state === 'clear' || G.state === 'tbc' || G.state === 'card' && G.levelIndex !== index;
       if (done || lost || performance.now() - t0 > limitMs) {
         clearInterval(iv); T.mode.autopilot = false; T.god(false);
-        const fs = T.mode.state; resolve({cleared: done && !lost, fell, lost, bossSeen, maxSeg, bossSeg: T.mode.bossSeg, tricks, grinds, rescued: T.mode.rescued, maxCombo: fs.maxCombo, cliffs: fs.cliffs, caveSeen: fs.caveSeen, caveDone: fs.caveDone, state: G.state, energy: T.player && Math.round(T.player.energy), secs: Math.round((performance.now() - t0) / 1000)});
+        const fs = T.mode.state; resolve({cleared: done && !lost, fell, lost, bossSeen, maxSeg, bossSeg: T.mode.bossSeg, tricks, grinds, rescued: T.mode.rescued, maxCombo: fs.maxCombo, cliffs: fs.cliffs, caveSeen: fs.caveSeen, caveDone: fs.caveDone, flips: fs.flips, wheelies: fs.wheelies, gaps: fs.gaps, megas: fs.megas, state: G.state, energy: T.player && Math.round(T.player.energy), secs: Math.round((performance.now() - t0) / 1000)});
       }
     }, 16);
   }), {index, god, fromSeg, limitMs});
 }
 
 async function modeChecks(page, i, id) {
+  if (id === '2021') return enduroChecks(page, i, id);
   const ev = (f, a) => page.evaluate(f, a);
   await ev(i => { DX_TEST.start(i, null); DX_TEST.play(); }, i);
   ok(`${id}: 3D run starts with the bird flying off with Pedros`, await ev(() => DX_TEST.mode.state.intro));
@@ -381,11 +443,14 @@ async function modeChecks(page, i, id) {
       const isMode = await page.evaluate(i => !!DX.levels[i].mode, i);
       if (isMode) await modeChecks(page, i, ids[i]);
       const r = isMode ? await playMode(page, i) : await playLevel(page, i);
-      if (isMode) ok(`${ids[i]}: bot rode the whole mountain and did tricks`, r.maxSeg > r.bossSeg - 20 && r.tricks > 0, JSON.stringify(r));
-      if (isMode) ok(`${ids[i]}: bot slid along rails and boxes`, r.grinds >= 2, JSON.stringify(r));
+      const snow = ids[i] === '2000', bike = ids[i] === '2021';
+      if (isMode) ok(`${ids[i]}: bot rode the whole trail and did tricks`, r.maxSeg > r.bossSeg - 20 && r.tricks > 0, JSON.stringify(r));
       if (isMode) ok(`${ids[i]}: trick combos build up (x3 or more)`, r.maxCombo >= 3, JSON.stringify(r));
-      if (isMode) ok(`${ids[i]}: rode through the ice cave`, r.caveSeen && r.caveDone, JSON.stringify(r));
-      if (isMode) ok(`${ids[i]}: giant cliff jump landed`, r.cliffs >= 1, JSON.stringify(r));
+      if (snow) ok(`${ids[i]}: bot slid along rails and boxes`, r.grinds >= 2, JSON.stringify(r));
+      if (snow) ok(`${ids[i]}: rode through the ice cave`, r.caveSeen && r.caveDone, JSON.stringify(r));
+      if (snow) ok(`${ids[i]}: giant cliff jump landed`, r.cliffs >= 1, JSON.stringify(r));
+      if (bike) ok(`${ids[i]}: backflips and wheelies landed`, r.flips >= 1 && r.wheelies >= 1, JSON.stringify(r));
+      if (bike) ok(`${ids[i]}: jumped every water gap, incl. the MEGA JUMP`, r.gaps >= 6 && r.megas >= 1, JSON.stringify(r));
       ok(`${ids[i]}: bot reached the boss`, r.bossSeen, JSON.stringify(r));
       ok(`${ids[i]}: never fell into a pit`, !r.fell, 'at x=' + r.maxX);
       ok(`${ids[i]}: boss beaten and level cleared (${r.secs}s)`, r.cleared, JSON.stringify(r));
@@ -397,10 +462,10 @@ async function modeChecks(page, i, id) {
         else {
           ok(`${ids[i]}: last decade shows "to be continued"`, after.s === 'tbc', JSON.stringify(after));
           const txt = await page.textContent('#msg');
-          ok('end screen shows every decade (' + ids.join(', ') + ') as finished', ids.every(y => txt.includes(y)) && (await page.$$('#msg .dec.ok')).length === ids.length, txt);
+          ok('end screen shows every level (' + ids.join(', ') + ') as finished', ids.every(y => txt.includes(y)) && (await page.$$('#msg .dec.ok')).length === ids.length, txt);
           if (SHOTS) await page.screenshot({path: `${shotDir}/end-decades.png`});
         }
-        if (isMode) ok(`${ids[i]}: Pedros is rescued at the end (lands safe in the snow)`, await page.evaluate(() => DX_TEST.mode.rescued));
+        if (isMode) ok(`${ids[i]}: Pedros is rescued at the end (lands safe)`, await page.evaluate(i => DX.levels[i].mode.rescued, i));
       }
       if (SHOTS && !isMode) {
         await page.evaluate(i => { DX_TEST.start(i, null); DX_TEST.play(); }, i);
@@ -471,9 +536,21 @@ async function modeChecks(page, i, id) {
       for (let i = 0; i < ids.length; i++) {
         if (await page.evaluate(i => !!DX.levels[i].mode, i)) {
           await page.evaluate(i => { DX_TEST.start(i, null); DX_TEST.play(); }, i); await page.waitForTimeout(4000);
-          ok('portrait: trick button shown in the snowboard decade, at least 56px', await page.evaluate(() => { const b = document.getElementById('trick'); return !b.hidden && b.getBoundingClientRect().width >= 56; }));
-          await page.tap('#trick'); await page.waitForTimeout(150);
-          ok('portrait: tapping the trick button jumps and does a trick', await page.evaluate(() => DX_TEST.mode.state.air && DX_TEST.player.trick > 0));
+          ok(`portrait: trick button shown in ${ids[i]}, at least 56px`, await page.evaluate(() => { const b = document.getElementById('trick'); return !b.hidden && b.getBoundingClientRect().width >= 56; }));
+          if (ids[i] === '2021') {
+            const rb = await (await page.$('#right')).boundingBox();
+            await page.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2); await page.mouse.down(); await page.waitForTimeout(900);
+            ok('portrait: holding ▶ opens the throttle', await page.evaluate(() => DX_TEST.mode.state.speed > 4));
+            await page.tap('#trick'); await page.waitForTimeout(150);
+            ok('portrait: tapping the trick button on the ground pulls a wheelie', await page.evaluate(() => DX_TEST.mode.state.wheelie));
+            await page.mouse.up(); await page.waitForTimeout(1500);
+            await page.tap('#jump'); await page.waitForTimeout(100); await page.tap('#trick'); await page.waitForTimeout(100);
+            ok('portrait: ▲ then the trick button does a backflip', await page.evaluate(() => DX_TEST.mode.state.flip));
+            ok('portrait: the game canvas is high resolution', await page.evaluate(() => document.querySelector('canvas').height === 720));
+          } else {
+            await page.tap('#trick'); await page.waitForTimeout(150);
+            ok('portrait: tapping the trick button jumps and does a trick', await page.evaluate(() => DX_TEST.mode.state.air && DX_TEST.player.trick > 0));
+          }
           const r = await playMode(page, i);
           ok(`portrait: bot finishes ${ids[i]} (3D run)`, r.cleared && !r.fell, JSON.stringify(r));
           await page.waitForTimeout(500);

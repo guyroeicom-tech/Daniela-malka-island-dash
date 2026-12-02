@@ -245,6 +245,7 @@ const API={ // what a decade with its own game mode may use
 function startLevel(index,opts={}){
   G.levelIndex=index;L=G.level=DX.levels[index];
   canvas.width=L.tile*VIEW_COLS;canvas.height=L.res[1];ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+  canvas.style.imageRendering=L.hires?'auto':''; // high-resolution levels are smooth vector art, not pixels
   if(L.render.resize)L.render.resize(canvas.width,canvas.height);
   levelReady=true;
   S=buildSprites(L);
@@ -586,8 +587,8 @@ function warpToNext(){
   if(ni<DX.levels.length){G.warp={t:0,from:G.levelIndex};startLevel(ni,{})}
   else{G.state='tbc';G.stT=0;const done=save.done||[],last=DX.levels[DX.levels.length-1];
     const decs=DX.levels.map(l=>`<span class="dec${done.includes(l.id)?' ok':''}"><b>${l.year}</b><small>${done.includes(l.id)?'✔ '+(save.bestBy[l.id]||0):'—'}</small></span>`).join('<i>›</i>')
-      +`<i>›</i><span class="dec next"><b>${last.year+10}</b><small>בקרוב</small></span>`;
-    showMsg('🎉 עברת את כל העשורים!<div class="decs">'+decs+'</div>🕰️ המשך יבוא... העשור הבא בדרך!<br><small>ניקוד: '+G.score+' · לחצו לתפריט</small>')}
+      +`<i>›</i><span class="dec next"><b>?</b><small>בקרוב</small></span>`;
+    showMsg('🎉 עברת את כל השלבים!<div class="decs">'+decs+'</div>🕰️ המשך יבוא... השלב הבא בדרך!<br><small>ניקוד: '+G.score+' · לחצו לתפריט</small>')}
 }
 
 /* =============== main update =============== */

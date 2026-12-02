@@ -83,7 +83,7 @@ function groundY(z){const s=segAt(z),p=(z%SEG)/SEG;return s.p1.world.y+(s.p2.wor
 
 /* ---------- game state ---------- */
 let API_=null,GEN=0,FOV=1,introBird=null;const SPR=()=>API_&&API_.S;
-let TRAIL=[],ped=null,av=null,TS=1,ORB=0,cliffT=0,callout=null;
+let TRAIL=[],ped=null,av=null,AVC=0,PZR=0,TS=1,ORB=0,cliffT=0,callout=null;
 let P=null,E=[],FX=[],SHOTS=[],boss=null,camY=0,skyX=0,introT=0,clearT=0,autopilot=false,pops=[];
 const ENT_DEF={rock:{w:.26,h:160},tree:{w:.32,h:1400},snowman:{w:.3,h:560},goat:{w:.3,h:480},ball:{w:.3,h:360},
   ice:{w:.6,h:0,flat:true},fruit:{w:.25,h:0,pick:true,float:260},gem:{w:.25,h:0,pick:true,float:300},gate:{w:2.2,h:0,flat:true},
@@ -97,7 +97,7 @@ function reset(api,opts){
   P.y=groundY(P.z+PLAYER_Z);camY=P.y+CAMH;P.avDone=startSeg>AV_START;
   E=ENT0.filter(e=>e.seg>startSeg+5).map(e=>Object.assign({},ENT_DEF[e.kind],e,{z:e.seg*SEG+(e.len?0:SEG/2),z2:(e.seg+(e.len||0))*SEG+SEG/2,alive:true,t:0}));
   if(cp)E.push(...ENT0.filter(e=>e.kind==='gate'&&e.seg===startSeg).map(e=>Object.assign({},ENT_DEF.gate,e,{z:e.seg*SEG+SEG/2,alive:true,lit:true})));
-  FX=[];SHOTS=[];pops=[];TRAIL=[];ped=null;av=null;TS=1;ORB=0;cliffT=0;callout=null;boss=null;introT=cp?999:0;clearT=0;skyX=0;
+  FX=[];SHOTS=[];pops=[];TRAIL=[];ped=null;av=null;AVC=0;TS=1;ORB=0;cliffT=0;callout=null;boss=null;introT=cp?999:0;clearT=0;skyX=0;
   return P;
 }
 const pz=()=>P.z+PLAYER_Z;
@@ -195,10 +195,11 @@ function update(api,phase,pressed){
   // giant cliff: slow motion near the top of the jump while the camera swings round her
   const slow=P.cliff&&P.air&&P.vy>-40;TS=slow?Math.max(.4,TS-.05):Math.min(1,TS+.08);
   ORB+=((P.cliff&&P.air?1:0)-ORB)*.12;if(P.cliff)cliffT++;
+  AVC+=((av?1:0)-AVC)*.035;
   // avalanche: a wall of snow chases her down the steep straight; boost to get away
   const sg=Math.floor(pz()/SEG);
-  if(!av&&!P.avDone&&sg>=AV_START&&sg<AV_END){av={z:pz()-SEG*14,t:0};P.avSeen=true;P.boost=Math.max(P.boost,60);api.G.shake=24;call('AVALANCHE! BOOST!');api.noise(1.2,.12)}
-  if(av){av.t++;av.z+=MAXS*1.08;const gapZ=pz()-av.z;
+  if(!av&&!P.avDone&&sg>=AV_START&&sg<AV_END){av={z:pz()-SEG*10,t:0};P.avSeen=true;P.boost=Math.max(P.boost,60);api.G.shake=24;call('AVALANCHE! BOOST!');api.noise(1.2,.12)}
+  if(av){av.t++;av.z=Math.max(av.z+MAXS*1.08,pz()-SEG*7);/* always looming just behind her */const gapZ=pz()-av.z;
     if(av.t%20===0){api.G.shake=Math.max(api.G.shake,gapZ<SEG*6?6:3);api.noise(.3,.04)}
     if(gapZ<SEG*.6){const g4=GEN;crash(api,god,'avalanche');if(GEN!==g4)return;av.z=pz()-SEG*9}
     if(sg>=AV_END){av=null;P.avDone=true;addCombo(api,1000,'ESCAPED');call('ESCAPED!')}}
@@ -354,7 +355,10 @@ const camX=()=>Math.sin(cliffT*.03)*ORB*RW*.22;
 function render(ctx,api,state){
   const roll=Math.sin(cliffT*.03)*ORB*.14;
   ctx.save();if(ORB>.01){ctx.translate(W/2,H/2);ctx.rotate(roll);ctx.scale(1+ORB*.18,1+ORB*.18);ctx.translate(-W/2,-H/2)}
-  renderWorld(ctx,api,state);ctx.restore();
+  const back=P?AVC*SEG*6:0;if(P){PZR=pz();P.z-=back}
+  try{renderWorld(ctx,api,state)}finally{if(P)P.z+=back}
+  ctx.restore();
+  if(av&&P){const k=1-(pz()-av.z)/(SEG*8);if(k>.6&&(api.G.t>>3)%2){ctx.strokeStyle='rgba(255,60,80,.7)';ctx.lineWidth=6;ctx.strokeRect(3,3,W-6,H-6)}}
   if(ORB>.01){const bh=H*.09*ORB;ctx.fillStyle='#000';ctx.fillRect(0,0,W,bh);ctx.fillRect(0,H-bh,W,bh)}
   if(P)hud(ctx,api,api.G.t);
 }
@@ -364,7 +368,7 @@ function renderWorld(ctx,api,state){
   if(!P)return;
   // road
   const base=segAt(P.z),bp=(P.z%SEG)/SEG;
-  let x=0,dx=-(base.curve*bp),maxY=H;const cx=P.x*RW+camX();const cyL=camY+ORB*Math.max(0,(P.y-groundY(pz()))*.9-350);
+  let x=0,dx=-(base.curve*bp),maxY=H;const cx=P.x*RW+camX();const cyL=camY+ORB*Math.max(0,(P.y-groundY(PZR))*.9-350)+AVC*1000;
   const list=[];
   for(let n=0;n<DRAW;n++){
     const s=segs[(base.index+n)%N],looped=s.index<base.index,off=looped?N*SEG:0;
@@ -385,8 +389,8 @@ function renderWorld(ctx,api,state){
   }
   drawTrail(ctx,list);
   drawEntsAndActors(ctx,list,t);
-  drawAvalanche(ctx,t);
   drawPlayer(ctx,t);
+  drawAvalanche(ctx,t,lastCX);
   drawFX(ctx,t);
   post(ctx,t);
 }
@@ -603,7 +607,7 @@ function drawDaniela(ctx,x,y,sc,lean,spin,t,crash,kind,air,grind){
   ctx.restore();
 }
 function drawPlayer(ctx,t){
-  const z=pz(),s0=segAt(P.z);const si=Math.floor(z/SEG)-Math.floor(P.z/SEG);const s=lastCX[si];if(!s)return;
+  const z=PZR,s0=segAt(P.z);const si=Math.floor(z/SEG)-Math.floor(P.z/SEG);const s=lastCX[si];if(!s)return;
   const fr=(z%SEG)/SEG,g=segScreen(s,fr,P.x);const sc=g.s*HERO_H*H/2/62;
   const air=Math.max(0,P.y-groundY(z));const y=g.y-g.s*air*H/2;
   if(P.fall){const k=Math.min(1,P.fall/40);ctx.globalAlpha=1-k}
@@ -613,14 +617,16 @@ function drawPlayer(ctx,t){
   drawDaniela(ctx,g.x,y,sc,P.lean,P.trick/26,t,P.crash,P.tkind,P.air,P.grind);ctx.globalAlpha=1;
   P._sx=g.x;P._sy=y;P._sc=sc;
 }
-function drawAvalanche(ctx,t){
-  if(!av)return;const k=Math.max(0,Math.min(1,1-(pz()-av.z)/(SEG*14)));
-  const top=H*(1-.1-k*.34);
-  ctx.fillStyle='rgba(235,245,255,.95)';ctx.fillRect(0,top+14,W,H-top);
-  for(let i=0;i<16;i++){const x=i*W/14-10+Math.sin(t*.09+i)*8,y=top+Math.sin(t*.13+i*1.7)*10,r=22+Math.sin(t*.07+i*2.3)*7+k*10;
-    ctx.fillStyle=i%2?'#ffffff':'#e3eefa';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.fillStyle='rgba(150,180,215,.35)';ctx.beginPath();ctx.arc(x+r*.3,y+r*.35,r*.6,0,7);ctx.fill()}
-  for(let i=0;i<12;i++){const x=(rnd(i)*W+t*3*(i%2?1:-1))%W,y=top-10-((t*2+i*23)%50);ctx.fillStyle='#fff';ctx.fillRect(x,y,3,3)}
-  if(k>.55&&(t>>3)%2){ctx.strokeStyle='rgba(255,60,80,.7)';ctx.lineWidth=6;ctx.strokeRect(3,3,W-6,H-6)}
+function drawAvalanche(ctx,t,list){ // a wall of rolling snow on the slope behind her, filling everything back to the camera
+  if(!av)return;const si=Math.floor(av.z/SEG)-Math.floor(P.z/SEG),sg=list[si];if(si<1||!sg||sg.p1.camera.z<=DEPTH)return;
+  const fr=(av.z%SEG)/SEG,mid=segScreen(sg,fr,0),u=mid.s*H/2;
+  const yc=mid.y-u*380;
+  const g=ctx.createLinearGradient(0,yc,0,H);g.addColorStop(0,'#f4f9ff');g.addColorStop(1,'#cfe0f2');ctx.fillStyle=g;ctx.fillRect(0,yc,W,H-yc);
+  for(let i=-12;i<=12;i++){const xw=i*.32+Math.sin(t*.05+i)*.05,q=segScreen(sg,fr,xw),r=u*(420+Math.sin(t*.11+i*1.9)*90),y=yc-u*(160+Math.sin(t*.13+i*1.3)*120);
+    ctx.fillStyle=i%2?'#ffffff':'#e8f1fb';ctx.beginPath();ctx.arc(q.x,y,r,0,7);ctx.fill();
+    ctx.fillStyle='rgba(140,175,215,.35)';ctx.beginPath();ctx.arc(q.x+r*.25,y+r*.4,r*.55,0,7);ctx.fill()}
+  // powder thrown up ahead of the wall
+  ctx.fillStyle='rgba(255,255,255,.9)';for(let i=0;i<24;i++){const q=segScreen(sg,fr,(rnd(i)-.5)*7),y=yc-u*(500+((t*9+i*97)%900));ctx.fillRect(q.x+Math.sin(t*.1+i)*6,y,2.5,2.5)}
 }
 function drawFX(ctx,t){
   for(const f of FX){

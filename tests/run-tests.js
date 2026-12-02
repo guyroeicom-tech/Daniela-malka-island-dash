@@ -130,7 +130,7 @@ async function playMode(page, index, {god = true, fromSeg = 0, limitMs = 150000}
       const done = G.state === 'clear' || G.state === 'tbc' || G.state === 'card' && G.levelIndex !== index;
       if (done || lost || performance.now() - t0 > limitMs) {
         clearInterval(iv); T.mode.autopilot = false; T.god(false);
-        const fs = T.mode.state; resolve({cleared: done && !lost, fell, lost, bossSeen, maxSeg, bossSeg: T.mode.bossSeg, tricks, grinds, rescued: T.mode.rescued, maxCombo: fs.maxCombo, cliffs: fs.cliffs, avSeen: fs.avSeen, avDone: fs.avDone, state: G.state, energy: T.player && Math.round(T.player.energy), secs: Math.round((performance.now() - t0) / 1000)});
+        const fs = T.mode.state; resolve({cleared: done && !lost, fell, lost, bossSeen, maxSeg, bossSeg: T.mode.bossSeg, tricks, grinds, rescued: T.mode.rescued, maxCombo: fs.maxCombo, cliffs: fs.cliffs, caveSeen: fs.caveSeen, caveDone: fs.caveDone, state: G.state, energy: T.player && Math.round(T.player.energy), secs: Math.round((performance.now() - t0) / 1000)});
       }
     }, 16);
   }), {index, god, fromSeg, limitMs});
@@ -173,13 +173,13 @@ async function modeChecks(page, i, id) {
   await page.waitForFunction(() => !DX_TEST.mode.state.air && !DX_TEST.player.grind && DX_TEST.player.crash <= 0, null, {timeout: 4000}).catch(() => {});
   await page.keyboard.press('KeyC'); await page.waitForTimeout(120);
   ok(`${id}: trick key (C) on the snow jumps and does a trick`, await ev(() => DX_TEST.mode.state.air && DX_TEST.player.trick > 0));
-  // avalanche: escapable with the autopilot's steering and boost, without god mode
-  const av = await page.evaluate(i => new Promise(res => { const T = DX_TEST, G = DX_STATE, [a0, a1] = T.mode.avSeg;
+  // ice cave: falling icicles and slippery ice, rideable without god mode
+  const av = await page.evaluate(i => new Promise(res => { const T = DX_TEST, G = DX_STATE, [a0, a1] = T.mode.caveSeg;
     G.levelIndex = i; T.start(i, null); T.api.checkpoint = {seg: a0 - 20}; G.lives = 3; T.api.loseLife(); G.lives = 3; T.play(); T.god(false); T.mode.autopilot = true;
     const lives = G.lives, t0 = Date.now(); let seen = false;
-    const iv = setInterval(() => { const st = T.mode.state; if (st.av) seen = true;
-      if (st.seg > a1 + 3 || G.lives < lives || Date.now() - t0 > 30000) { clearInterval(iv); T.mode.autopilot = false; res({seen, escaped: st.avDone, lost: G.lives < lives, seg: st.seg}); } }, 50); }), i);
-  ok(`${id}: avalanche can be escaped with boost without losing a life`, av.seen && av.escaped && !av.lost, JSON.stringify(av));
+    const iv = setInterval(() => { const st = T.mode.state; if (st.inCave) seen = true;
+      if (st.seg > a1 + 3 || G.lives < lives || Date.now() - t0 > 30000) { clearInterval(iv); T.mode.autopilot = false; res({seen, escaped: st.caveDone, lost: G.lives < lives, seg: st.seg}); } }, 50); }), i);
+  ok(`${id}: ice cave ridden through (icicles dodged) without losing a life`, av.seen && av.escaped && !av.lost, JSON.stringify(av));
   // giant cliff: slow motion while flying
   const cl = await page.evaluate(i => new Promise(res => { const T = DX_TEST, G = DX_STATE, c = T.mode.cliffSeg;
     G.levelIndex = i; T.start(i, null); T.api.checkpoint = {seg: c - 25}; G.lives = 3; T.api.loseLife(); G.lives = 3; T.play(); T.god(true); T.mode.autopilot = true;
@@ -384,7 +384,7 @@ async function modeChecks(page, i, id) {
       if (isMode) ok(`${ids[i]}: bot rode the whole mountain and did tricks`, r.maxSeg > r.bossSeg - 20 && r.tricks > 0, JSON.stringify(r));
       if (isMode) ok(`${ids[i]}: bot slid along rails and boxes`, r.grinds >= 2, JSON.stringify(r));
       if (isMode) ok(`${ids[i]}: trick combos build up (x3 or more)`, r.maxCombo >= 3, JSON.stringify(r));
-      if (isMode) ok(`${ids[i]}: avalanche chased her and she escaped`, r.avSeen && r.avDone, JSON.stringify(r));
+      if (isMode) ok(`${ids[i]}: rode through the ice cave`, r.caveSeen && r.caveDone, JSON.stringify(r));
       if (isMode) ok(`${ids[i]}: giant cliff jump landed`, r.cliffs >= 1, JSON.stringify(r));
       ok(`${ids[i]}: bot reached the boss`, r.bossSeen, JSON.stringify(r));
       ok(`${ids[i]}: never fell into a pit`, !r.fell, 'at x=' + r.maxX);

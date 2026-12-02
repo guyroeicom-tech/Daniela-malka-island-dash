@@ -17,7 +17,7 @@ const rnd=(i)=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x
 const mix=(a,b,k)=>{const pa=[1,3,5].map(i=>parseInt(a.slice(i,i+2),16)),pb=[1,3,5].map(i=>parseInt(b.slice(i,i+2),16));return'rgb('+pa.map((v,i)=>Math.round(v+(pb[i]-v)*k)).join(',')+')'};
 
 /* ---------- track ---------- */
-let segs=[],N=0,ENT0=[],BOSS_SEG=0,CP_SEG=0,AV_START=0,AV_END=0,CLIFF_SEG=0;
+let segs=[],N=0,ENT0=[],BOSS_SEG=0,CP_SEG=0,CAVE_START=0,CAVE_END=0,CLIFF_SEG=0;
 function lastY(){return segs.length?segs[segs.length-1].p2.world.y:0}
 function addSeg(curve,y,o={}){const n=segs.length;
   segs.push(Object.assign({index:n,curve,p1:{world:{y:lastY(),z:n*SEG},camera:{},screen:{}},p2:{world:{y,z:(n+1)*SEG},camera:{},screen:{}},deco:[]},o))}
@@ -33,7 +33,7 @@ function gap(len){const y0=lastY();for(let i=0;i<len;i++)addSeg(0,y0-60*(i+1),{g
 function ent(seg,kind,x,o={}){ENT0.push(Object.assign({kind,seg,x},o))}
 function decorate(){ // trees and marker poles beside the piste
   for(const s of segs){
-    if(s.gap)continue;
+    if(s.gap||s.cave)continue;
     if(s.index%12===0){s.deco.push({k:'pole',x:-1.08,c:'#ff7a1a'});s.deco.push({k:'pole',x:1.08,c:'#2f7bff'})}
     const r=rnd(s.index);
     if(r<.42)s.deco.push({k:'pine',x:(1.35+rnd(s.index+7)*2.2)*(r<.21?-1:1),sz:.8+rnd(s.index+3)*.6});
@@ -67,9 +67,11 @@ function build(){
   road(10,30,10,0,-800);ramp();gap(8);road(5,10,5,0,-300);
   a=segs.length;road(10,70,10,-1,-2000);                      // second snow park
   ent(a+10,'rail',.45,{len:28});ent(a+40,'rail',-.45,{len:26});ent(a+68,'box',0,{len:20});kicker();hill(0,1600,3400);
-  a=segs.length;AV_START=a+5;road(20,220,20,0,-7000);AV_END=segs.length-10; // steep straight: the avalanche chase
-  ent(a+160,'gem',.4);ent(a+200,'gem',-.4);ent(a+230,'fruit',0);
-  for(let i=0;i<5;i++)ent(a+15+i*26,i%2?'gem':'fruit',[-.5,.5,0,-.4,.4][i]);ent(a+70,'rock',-.1);ent(a+100,'rock',.3);
+  road(10,20,10,0,-900);                                      // run-up to the ice cave
+  a=segs.length;CAVE_START=a;road(20,200,20,1.4,-6000,{cave:true});CAVE_END=segs.length; // ice cave: blue light, slippery ice, falling icicles
+  [[25,-.45],[45,.45],[62,0],[80,-.45],[96,.45],[118,-.15],[134,.45],[150,-.45],[168,.15],[186,-.45],[204,.45],[220,0]].forEach(([o,x])=>ent(a+o,'icicle',x));
+  [[35,.0,'gem'],[70,.45,'fruit'],[108,-.45,'gem'],[142,0,'fruit'],[178,.45,'gem'],[212,-.45,'gem']].forEach(([o,x,k])=>ent(a+o,k,x));
+  road(10,20,10,0,-900);
   a=segs.length;road(40,70,40,4,-2400);
   ent(a+20,'goat',1.1,{vx:-.013});ent(a+50,'snowman',0);ent(a+80,'ball',-.4);ent(a+110,'fruit',.4);ent(a+130,'goat',-1.1,{vx:.013});
   kicker();road(10,30,10,0,-800);CLIFF_SEG=segs.length;cliff();road(10,20,10,0,-600); // the giant cliff jump
@@ -83,21 +85,21 @@ function groundY(z){const s=segAt(z),p=(z%SEG)/SEG;return s.p1.world.y+(s.p2.wor
 
 /* ---------- game state ---------- */
 let API_=null,GEN=0,FOV=1,introBird=null;const SPR=()=>API_&&API_.S;
-let TRAIL=[],ped=null,av=null,AVC=0,PZR=0,TS=1,ORB=0,cliffT=0,callout=null;
+let TRAIL=[],ped=null,PZR=0,TS=1,ORB=0,cliffT=0,callout=null;
 let P=null,E=[],FX=[],SHOTS=[],boss=null,camY=0,skyX=0,introT=0,clearT=0,autopilot=false,pops=[];
 const ENT_DEF={rock:{w:.26,h:160},tree:{w:.32,h:1400},snowman:{w:.3,h:560},goat:{w:.3,h:480},ball:{w:.3,h:360},
   ice:{w:.6,h:0,flat:true},fruit:{w:.25,h:0,pick:true,float:260},gem:{w:.25,h:0,pick:true,float:300},gate:{w:2.2,h:0,flat:true},
-  block:{w:.34,h:460},feather:{w:.22,h:300},rail:{w:.08,h:0,flat:true,rail:true,top:190},box:{w:.3,h:0,flat:true,rail:true,top:130}};
+  block:{w:.34,h:460},feather:{w:.22,h:300},rail:{w:.08,h:0,flat:true,rail:true,top:190},icicle:{w:.22,h:520,drop:2100},box:{w:.3,h:0,flat:true,rail:true,top:130}};
 function reset(api,opts){
   API_=api;GEN++;
   const cp=opts&&opts.checkpoint;
   const startSeg=cp?cp.seg:10;
   P={x:0,z:startSeg*SEG-PLAYER_Z,y:0,vy:0,air:false,speed:cp?MAXS*.5:0,energy:100,dead:false,inv:cp?90:0,crash:0,boost:20,boostT:0,
-     trick:0,tricks:0,tk:0,combo:0,comboT:0,maxCombo:0,bigAir:false,cliff:false,cliffs:0,avDone:false,avSeen:false,autoTrick:false,tkind:'spin',grind:null,grinds:0,gT:0,lean:0,fall:0,cd:0,deadT:0,missiles:0,hasSword:false,onGround:true};
-  P.y=groundY(P.z+PLAYER_Z);camY=P.y+CAMH;P.avDone=startSeg>AV_START;
+     trick:0,tricks:0,tk:0,combo:0,comboT:0,maxCombo:0,bigAir:false,cliff:false,cliffs:0,caveSeen:false,caveDone:false,autoTrick:false,tkind:'spin',grind:null,grinds:0,gT:0,lean:0,fall:0,cd:0,deadT:0,missiles:0,hasSword:false,onGround:true};
+  P.y=groundY(P.z+PLAYER_Z);camY=P.y+CAMH;P.caveDone=startSeg>CAVE_END;
   E=ENT0.filter(e=>e.seg>startSeg+5).map(e=>Object.assign({},ENT_DEF[e.kind],e,{z:e.seg*SEG+(e.len?0:SEG/2),z2:(e.seg+(e.len||0))*SEG+SEG/2,alive:true,t:0}));
   if(cp)E.push(...ENT0.filter(e=>e.kind==='gate'&&e.seg===startSeg).map(e=>Object.assign({},ENT_DEF.gate,e,{z:e.seg*SEG+SEG/2,alive:true,lit:true})));
-  FX=[];SHOTS=[];pops=[];TRAIL=[];ped=null;av=null;AVC=0;TS=1;ORB=0;cliffT=0;callout=null;boss=null;introT=cp?999:0;clearT=0;skyX=0;
+  FX=[];SHOTS=[];pops=[];TRAIL=[];ped=null;TS=1;ORB=0;cliffT=0;callout=null;boss=null;introT=cp?999:0;clearT=0;skyX=0;
   return P;
 }
 const pz=()=>P.z+PLAYER_Z;
@@ -132,7 +134,9 @@ function update(api,phase,pressed){
   const onIce=E.some(e=>e.kind==='ice'&&Math.abs(e.z-pz())<SEG*1.5&&Math.abs(e.x-P.x)<e.w/2);
   if(P.crash>0){P.crash--;st=0}
   if(P.grind)st=0;
-  const steer=(P.air?.022:.034)*(.55+.45*Math.min(1,sp))*(onIce?.35:1)*(P.boostT>0?1.3:1);
+  const caveIce=seg.cave&&!P.air;
+  const steer=(P.air?.022:.034)*(.55+.45*Math.min(1,sp))*(onIce?.35:caveIce?.7:1)*(P.boostT>0?1.3:1);
+  if(caveIce)P.x+=Math.sin(G.t*.05)*.002;  // the ice floor drifts a little
   P.lean+=(st-P.lean)*.18;P.x+=st*steer;
   if(onIce)P.x+=Math.sin(G.t*.13)*.006;
   if(!P.air)P.x-=seg.curve*sp*sp*.0032;               // curves push you outwards
@@ -195,14 +199,10 @@ function update(api,phase,pressed){
   // giant cliff: slow motion near the top of the jump while the camera swings round her
   const slow=P.cliff&&P.air&&P.vy>-40;TS=slow?Math.max(.4,TS-.05):Math.min(1,TS+.08);
   ORB+=((P.cliff&&P.air?1:0)-ORB)*.12;if(P.cliff)cliffT++;
-  AVC+=((av?1:0)-AVC)*.035;
-  // avalanche: a wall of snow chases her down the steep straight; boost to get away
-  const sg=Math.floor(pz()/SEG);
-  if(!av&&!P.avDone&&sg>=AV_START&&sg<AV_END){av={z:pz()-SEG*10,t:0};P.avSeen=true;P.boost=Math.max(P.boost,60);api.G.shake=24;call('AVALANCHE! BOOST!');api.noise(1.2,.12)}
-  if(av){av.t++;av.z=Math.max(av.z+MAXS*1.08,pz()-SEG*7);/* always looming just behind her */const gapZ=pz()-av.z;
-    if(av.t%20===0){api.G.shake=Math.max(api.G.shake,gapZ<SEG*6?6:3);api.noise(.3,.04)}
-    if(gapZ<SEG*.6){const g4=GEN;crash(api,god,'avalanche');if(GEN!==g4)return;av.z=pz()-SEG*9}
-    if(sg>=AV_END){av=null;P.avDone=true;addCombo(api,1000,'ESCAPED');call('ESCAPED!')}}
+  // ice cave: entering and leaving
+  const sg=Math.floor(pz()/SEG),inCave=segAt(pz()).cave;
+  if(inCave&&!P.caveSeen){P.caveSeen=true;call('ICE CAVE!');api.tone(330,.6,'triangle',.05,0,660)}
+  if(P.caveSeen&&!P.caveDone&&sg>=CAVE_END){P.caveDone=true;addCombo(api,800,'CAVE RUN');call('CAVE RUN!')}
   if(boss)updBoss(api,god);
   wrapArena();
 }
@@ -248,6 +248,8 @@ function updEnts(api,god){
     if(e.z>z+SEG*DRAW)continue;
     if(e.kind==='goat'){e.x+=e.vx;if(Math.abs(e.x)>1.25)e.vx=-e.vx}
     if(e.kind==='ball'&&e.z<z+SEG*60){e.z+=MAXS*.35;e.x+=Math.sin(e.t*.03)*.004;e.spin=(e.spin||0)+.2}
+    if(e.kind==='icicle'&&e.drop>0&&!e.fall&&e.z<z+SEG*16){e.fall=true;api.tone(1800,.15,'triangle',.03,0,900)}
+    if(e.kind==='icicle'&&e.fall&&e.drop>0){e.drop-=70;if(e.drop<=0){e.drop=0;api.SFX.bump();for(let i=0;i<6;i++)FX.push({k:'ice',x:0,y:0,vx:(Math.random()-.5)*5,vy:-Math.random()*3,life:20,bx:true})}}
     if(e.kind==='block'){if(e.drop>0){e.drop-=28;if(e.drop<=0){e.drop=0;api.SFX.bump();api.G.shake=6}}}
     if(e.kind==='feather'){e.z-=55;e.x+=(e.tx-e.x)*.02}
     if(e.rail){
@@ -262,7 +264,7 @@ function updEnts(api,god){
     if(e.kind==='fruit'){if(P.y-groundY(z)<e.float+300){e.alive=false;P.energy=Math.min(100,P.energy+14);api.G.score+=100;api.SFX.fruit()}continue}
     if(e.kind==='gem'){if(P.y-groundY(z)<e.float+300){e.alive=false;P.boost=Math.min(100,P.boost+40);api.G.score+=200;api.SFX.power()}continue}
     if(e.kind==='ice')continue;
-    if(e.kind==='block'&&e.drop>200)continue;
+    if((e.kind==='block'||e.kind==='icicle')&&e.drop>200)continue;
     if(P.y-groundY(z)>e.h)continue;  // jumped over it
     if(P.inv<=0){crash(api,god);if(GEN!==g0)return;if(e.kind==='ball'||e.kind==='feather')e.alive=false}
   }
@@ -337,7 +339,6 @@ function pilot(){
   const d=best-P.x;res.st=Math.abs(d)<.04?0:Math.sign(d);
   if(P.air&&!P.trick&&P.vy>14)res.trick=true;
   if(P.grind&&!P.trick&&P.gT===6)res.trick=true;
-  if(av&&pz()-av.z<SEG*9&&P.boost>=25&&P.boostT<=0&&!P.air)res.boost=true;
   return res;
 }
 
@@ -355,10 +356,9 @@ const camX=()=>Math.sin(cliffT*.03)*ORB*RW*.22;
 function render(ctx,api,state){
   const roll=Math.sin(cliffT*.03)*ORB*.14;
   ctx.save();if(ORB>.01){ctx.translate(W/2,H/2);ctx.rotate(roll);ctx.scale(1+ORB*.18,1+ORB*.18);ctx.translate(-W/2,-H/2)}
-  const back=P?AVC*SEG*6:0;if(P){PZR=pz();P.z-=back}
-  try{renderWorld(ctx,api,state)}finally{if(P)P.z+=back}
+  if(P)PZR=pz();
+  renderWorld(ctx,api,state);
   ctx.restore();
-  if(av&&P){const k=1-(pz()-av.z)/(SEG*8);if(k>.6&&(api.G.t>>3)%2){ctx.strokeStyle='rgba(255,60,80,.7)';ctx.lineWidth=6;ctx.strokeRect(3,3,W-6,H-6)}}
   if(ORB>.01){const bh=H*.09*ORB;ctx.fillStyle='#000';ctx.fillRect(0,0,W,bh);ctx.fillRect(0,H-bh,W,bh)}
   if(P)hud(ctx,api,api.G.t);
 }
@@ -368,7 +368,7 @@ function renderWorld(ctx,api,state){
   if(!P)return;
   // road
   const base=segAt(P.z),bp=(P.z%SEG)/SEG;
-  let x=0,dx=-(base.curve*bp),maxY=H;const cx=P.x*RW+camX();const cyL=camY+ORB*Math.max(0,(P.y-groundY(PZR))*.9-350)+AVC*1000;
+  let x=0,dx=-(base.curve*bp),maxY=H;const cx=P.x*RW+camX();const cyL=camY+ORB*Math.max(0,(P.y-groundY(PZR))*.9-350);
   const list=[];
   for(let n=0;n<DRAW;n++){
     const s=segs[(base.index+n)%N],looped=s.index<base.index,off=looped?N*SEG:0;
@@ -382,17 +382,53 @@ function renderWorld(ctx,api,state){
     maxY=s.p1.screen.y;
   }
   lastCX=list;
-  // sprites far to near
-  const z0=P.z;
-  for(let n=DRAW-1;n>0;n--){const s=list[n];if(!s)continue;
-    for(const d of s.deco)drawDeco(ctx,s,d,t);
+  drawCave(ctx,list,t);
+  // sprites far to near (beyond the cave mouth they only show through the opening)
+  for(let n=DRAW-1;n>0;n--){const s=list[n];if(!s||!s.deco.length)continue;
+    const c=clipFor(ctx,n);for(const d of s.deco)drawDeco(ctx,s,d,t);if(c)ctx.restore();
   }
   drawTrail(ctx,list);
   drawEntsAndActors(ctx,list,t);
   drawPlayer(ctx,t);
-  drawAvalanche(ctx,t,lastCX);
   drawFX(ctx,t);
   post(ctx,t);
+}
+const CEIL=2300;
+function caveRect(p){const w=p.screen.w*1.55;return{x0:p.screen.x-w,x1:p.screen.x+w,y0:p.screen.y-p.screen.scale*CEIL*H/2,y1:p.screen.y+1}}
+let CAVE_MOUTH=null; // {n, r}: sprites at or beyond list index n are seen only through rect r
+function clipFor(ctx,n){if(!CAVE_MOUTH||n<CAVE_MOUTH.n)return false;const r=CAVE_MOUTH.r;ctx.save();ctx.beginPath();ctx.rect(r.x0,r.y0,r.x1-r.x0,r.y1-r.y0+H);ctx.clip();return true}
+function drawCave(ctx,list,t){
+  CAVE_MOUTH=null;
+  const ok=s=>s&&s.cave&&s.p1.camera.z>DEPTH;
+  let first=-1,last=-1;for(let n=0;n<list.length;n++)if(list[n].cave){if(first<0)first=n;last=n}
+  if(first<0)return;
+  const inside=first===0;
+  // far to near: each segment is a slice of tunnel between its near and far rectangle
+  for(let n=last;n>=Math.max(first,0);n--){const s=list[n];if(!ok(s))continue;
+    const A=caveRect(s.p1),B=caveRect(s.p2),fog=s.fogN,lit=(s.index%9===0);
+    const wall=mix(lit?'#2f7fd0':'#163f78','#0e2f5c',fog*.8),ceil=mix(lit?'#3d8fe0':'#1d4c8a','#0e2f5c',fog*.8);
+    ctx.fillStyle=ceil;ctx.beginPath();ctx.moveTo(A.x0,A.y0);ctx.lineTo(A.x1,A.y0);ctx.lineTo(B.x1,B.y0);ctx.lineTo(B.x0,B.y0);ctx.fill();
+    ctx.fillStyle=wall;ctx.beginPath();ctx.moveTo(A.x0,A.y0);ctx.lineTo(B.x0,B.y0);ctx.lineTo(B.x0,B.y1);ctx.lineTo(A.x0,A.y1);ctx.fill();
+    ctx.beginPath();ctx.moveTo(A.x1,A.y0);ctx.lineTo(B.x1,B.y0);ctx.lineTo(B.x1,B.y1);ctx.lineTo(A.x1,A.y1);ctx.fill();
+    // glowing crystals on the walls and small icicles along the ceiling
+    if(s.index%4===0&&fog<.8){const k=A.x1-A.x0;ctx.fillStyle=`rgba(120,240,255,${.9-fog})`;
+      for(const side of [-1,1]){const x=side<0?A.x0+k*.04:A.x1-k*.04,y=A.y1-(A.y1-A.y0)*(.3+rnd(s.index+side)*.3),r=k*.025;
+        ctx.beginPath();ctx.moveTo(x,y-r*2);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r*.8);ctx.lineTo(x-r,y);ctx.fill()}
+      ctx.fillStyle=`rgba(220,248,255,${.8-fog*.6})`;for(let i=0;i<6;i++){const x=A.x0+k*(.1+i*.16),l=k*.04*(1+rnd(s.index*7+i));ctx.beginPath();ctx.moveTo(x-k*.012,A.y0);ctx.lineTo(x+k*.012,A.y0);ctx.lineTo(x,A.y0+l);ctx.fill()}}
+  }
+  const nr=list[first],ne=list[last];
+  if(!inside&&ok(nr)){ // approaching: an ice cliff face around the cave mouth
+    const r=caveRect(nr.p1),w=r.x1-r.x0,h=r.y1-r.y0;
+    ctx.fillStyle=grad(ctx,r.y0-h*1.6,r.y1,[[0,'#dff3ff'],[.5,'#7fb6e6'],[1,'#3a6fae']]);
+    ctx.beginPath();ctx.moveTo(r.x0-w*2.2,r.y1);ctx.lineTo(r.x0-w*1.6,r.y0-h*.8);ctx.lineTo(r.x0-w*.6,r.y0-h*1.5);ctx.lineTo(r.x0+w*.5,r.y0-h*1.2);ctx.lineTo(r.x1+w*.7,r.y0-h*1.6);ctx.lineTo(r.x1+w*1.8,r.y0-h*.7);ctx.lineTo(r.x1+w*2.2,r.y1);
+    ctx.lineTo(r.x1,r.y1);ctx.lineTo(r.x1,r.y0);ctx.quadraticCurveTo((r.x0+r.x1)/2,r.y0-h*.25,r.x0,r.y0);ctx.lineTo(r.x0,r.y1);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.moveTo(r.x0-w*1.6,r.y0-h*.8);ctx.lineTo(r.x0-w*.6,r.y0-h*1.5);ctx.lineTo(r.x0+w*.5,r.y0-h*1.2);ctx.lineTo(r.x1+w*.7,r.y0-h*1.6);ctx.lineTo(r.x1+w*1.8,r.y0-h*.7);ctx.lineTo(r.x1+w*.6,r.y0-h*1.05);ctx.lineTo(r.x0-w*.4,r.y0-h*1.1);ctx.fill();
+    CAVE_MOUTH={n:first,r};
+  }else if(inside&&ok(ne)&&last<list.length-1){ // inside: daylight only through the exit
+    const r=caveRect(ne.p2);ctx.save();ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect(r.x0,r.y0,r.x1-r.x0,r.y1-r.y0);ctx.restore();CAVE_MOUTH={n:last+1,r};
+  }
+  if(inside){ // everything outside the nearest slice is cave wall
+    let n0=0;while(n0<=last&&!ok(list[n0]))n0++;const s=list[n0];if(s){const r=caveRect(s.p1);ctx.fillStyle='#0b2547';ctx.beginPath();ctx.rect(0,0,W,H);ctx.rect(r.x1,r.y0,-(r.x1-r.x0),r.y1-r.y0+H);ctx.fill('evenodd')}}
 }
 function segScreen(s,frac,xw){ // screen point on segment s at fraction frac, lateral world x (road units)
   const a=s.p1.screen,b=s.p2.screen;const sc=a.scale+(b.scale-a.scale)*frac;
@@ -422,15 +458,17 @@ function drawSky(ctx,t){
 }
 function drawSeg(ctx,s,n){
   const a=s.p1.screen,b=s.p2.screen,fog=1-Math.exp(-s.fogN*s.fogN*3.2),band=Math.floor(s.index/3)%2;
-  const fc=(c)=>mix(c,'#e3f1fb',fog*.85);
+  const fc=(c)=>mix(c,s.cave?'#0e2f5c':'#e3f1fb',fog*.85);
+  const poly=(c,x1,w1,x2,w2)=>{ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(x1-w1,a.y);ctx.lineTo(x2-w2,b.y);ctx.lineTo(x2+w2,b.y);ctx.lineTo(x1+w1,a.y);ctx.fill()};
   // snowfield across the whole width
   ctx.fillStyle=s.gap?fc('#1b2f55'):fc(band?'#eef5fb':'#e2edf7');ctx.fillRect(0,b.y,W,a.y-b.y+1);
+  if(s.cave){poly(fc(band?'#cdeeff':'#b4e2ff'),a.x,a.w*1.5,b.x,b.w*1.5);poly(fc(band?'#e6f7ff':'#d4f0ff'),a.x,a.w,b.x,b.w);
+    if(s.index%2===0){ctx.globalAlpha=.35;poly('#ffffff',a.x,a.w*.04,b.x,b.w*.04);ctx.globalAlpha=1}return}
   if(s.gap){ // crevasse: icy blue walls dropping into darkness
     const q=(c,x1,w1,x2,w2)=>{ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(x1-w1,a.y);ctx.lineTo(x2-w2,b.y);ctx.lineTo(x2+w2,b.y);ctx.lineTo(x1+w1,a.y);ctx.fill()};
     q(fc('#0b1530'),a.x,a.w*3,b.x,b.w*3);
     ctx.fillStyle=fc('#7fd4ff');ctx.fillRect(0,b.y,W,Math.max(1,(a.y-b.y)*.15));
     return}
-  const poly=(c,x1,w1,x2,w2)=>{ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(x1-w1,a.y);ctx.lineTo(x2-w2,b.y);ctx.lineTo(x2+w2,b.y);ctx.lineTo(x1+w1,a.y);ctx.fill()};
   // groomed piste with corduroy bands, blue edges; ramps get orange stripes
   poly(fc('#9fc3e6'),a.x,a.w*1.1,b.x,b.w*1.1);
   poly(fc(s.ramp?(band?'#ff9a3c':'#ffffff'):(band?'#ffffff':'#f2f8ff')),a.x,a.w,b.x,b.w);
@@ -466,6 +504,7 @@ function drawEntsAndActors(ctx,list,t){
   for(const sh of SHOTS){const si=Math.floor(sh.z/SEG)-Math.floor(P.z/SEG);if(si>=0&&si<DRAW-1)items.push({d:sh.z,shot:sh,s:list[si]})}
   items.sort((a,b)=>b.d-a.d);
   for(const it of items){const s=it.s;if(!s||s.p1.camera.z<=DEPTH)continue;const fr=(it.d%SEG)/SEG;
+    const cl=it.boss?false:clipFor(ctx,list.indexOf(s));try{
     if(it.boss){drawBoss(ctx,s,fr,t);continue}
     if(it.bird){const p=segScreen(s,fr,it.bird.x),w=Math.max(42,p.s*.9*RW*PXU),y=p.y-p.s*it.bird.y*H/2;drawPedros(ctx,p.x,y+w*.24,w*.36,t,true);drawBirdAt(ctx,p.x,y,w,t,false);continue}
     if(it.ped){const S=SPR();if(!S)continue;const sp=S.boyTop.c,p=segScreen(s,fr,ped.x),hpx=p.s*HERO_H*.85*H/2,k=hpx/(sp.height*1.5-4),w=k*sp.width,y=p.y-p.s*ped.h*H/2;
@@ -474,7 +513,7 @@ function drawEntsAndActors(ctx,list,t){
     if(it.rail){drawRail(ctx,it.rail,it.k,it.s,list,t);continue}
     if(it.shot){const p=segScreen(s,fr,it.shot.x);const r=Math.max(2,p.s*90*H/2);const y=p.y-p.s*(it.shot.y-groundY(it.shot.z))*H/2;
       ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(p.x,y,r,0,7);ctx.fill();ctx.fillStyle='#bfe3ff';ctx.beginPath();ctx.arc(p.x+r*.3,y+r*.3,r*.5,0,7);ctx.fill();continue}
-    drawEnt(ctx,it.e,s,fr,t)}
+    drawEnt(ctx,it.e,s,fr,t)}finally{if(cl)ctx.restore()}}
 }
 function drawEnt(ctx,e,s,fr,t){
   const p=segScreen(s,fr,e.x),k=p.s,fog=s.fogN;if(p.y-5>s.clip&&e.kind!=='block')return;
@@ -506,6 +545,10 @@ function drawEnt(ctx,e,s,fr,t){
       ctx.fillStyle='rgba(92,242,255,.3)';ctx.beginPath();ctx.arc(0,0,r*2,0,7);ctx.fill();ctx.fillStyle=grad(ctx,-r,r,[[0,'#e8fdff'],[1,'#2fb8ff']]);ctx.beginPath();ctx.moveTo(0,-r*1.3);ctx.lineTo(r,0);ctx.lineTo(0,r*1.3);ctx.lineTo(-r,0);ctx.fill();ctx.restore();break}
     case'gate':{const l=segScreen(s,fr,-1.05),r=segScreen(s,fr,1.05),h=hh(900);ctx.fillStyle=e.lit?'#ff3fa4':'#2f7bff';ctx.fillRect(l.x-2,l.y-h,Math.max(2,ww(.03)),h);ctx.fillRect(r.x-2,r.y-h,Math.max(2,ww(.03)),h);
       ctx.fillStyle=e.lit?'rgba(255,63,164,.85)':'rgba(47,123,255,.85)';ctx.fillRect(l.x,l.y-h,r.x-l.x,h*.18);ctx.fillStyle='#fff';ctx.font='bold '+Math.max(6,h*.13|0)+'px Rubik,sans-serif';ctx.textAlign='center';ctx.fillText('CHECKPOINT',(l.x+r.x)/2,l.y-h+h*.14);break}
+    case'icicle':{const w=ww(.2),h=hh(520),lift=hh(e.drop||0),y=p.y-lift;
+      if(e.drop>0){ctx.fillStyle='rgba(20,60,120,.35)';ctx.beginPath();ctx.ellipse(p.x,p.y,w*.6*(1-e.drop/2600),Math.max(1,w*.12),0,0,7);ctx.fill()}
+      ctx.fillStyle=grad(ctx,y-h,y,[[0,'#e8fbff'],[1,'#6fc8ff']]);ctx.beginPath();ctx.moveTo(p.x-w/2,y-h);ctx.lineTo(p.x+w/2,y-h);ctx.lineTo(p.x+w*.08,y);ctx.lineTo(p.x-w*.08,y);ctx.fill();
+      ctx.fillStyle='rgba(255,255,255,.8)';ctx.fillRect(p.x-w*.3,y-h,Math.max(1,w*.12),h*.6);break}
     case'block':{const w=ww(.34),h=hh(460),lift=hh(e.drop||0);
       if(e.drop>0){ctx.fillStyle='rgba(30,60,110,.35)';ctx.beginPath();ctx.ellipse(p.x,p.y,w*.6*(1-e.drop/1200),Math.max(1,w*.1),0,0,7);ctx.fill()}
       const y=p.y-lift;ctx.fillStyle=grad(ctx,y-h,y,[[0,'#e6fbff'],[1,'#5fb6e8']]);ctx.fillRect(p.x-w/2,y-h,w,h);ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillRect(p.x-w*.35,y-h*.9,w*.12,h*.6);ctx.strokeStyle='#3b8fc9';ctx.lineWidth=1;ctx.strokeRect(p.x-w/2,y-h,w,h);break}
@@ -617,17 +660,6 @@ function drawPlayer(ctx,t){
   drawDaniela(ctx,g.x,y,sc,P.lean,P.trick/26,t,P.crash,P.tkind,P.air,P.grind);ctx.globalAlpha=1;
   P._sx=g.x;P._sy=y;P._sc=sc;
 }
-function drawAvalanche(ctx,t,list){ // a wall of rolling snow on the slope behind her, filling everything back to the camera
-  if(!av)return;const si=Math.floor(av.z/SEG)-Math.floor(P.z/SEG),sg=list[si];if(si<1||!sg||sg.p1.camera.z<=DEPTH)return;
-  const fr=(av.z%SEG)/SEG,mid=segScreen(sg,fr,0),u=mid.s*H/2;
-  const yc=mid.y-u*380;
-  const g=ctx.createLinearGradient(0,yc,0,H);g.addColorStop(0,'#f4f9ff');g.addColorStop(1,'#cfe0f2');ctx.fillStyle=g;ctx.fillRect(0,yc,W,H-yc);
-  for(let i=-12;i<=12;i++){const xw=i*.32+Math.sin(t*.05+i)*.05,q=segScreen(sg,fr,xw),r=u*(420+Math.sin(t*.11+i*1.9)*90),y=yc-u*(160+Math.sin(t*.13+i*1.3)*120);
-    ctx.fillStyle=i%2?'#ffffff':'#e8f1fb';ctx.beginPath();ctx.arc(q.x,y,r,0,7);ctx.fill();
-    ctx.fillStyle='rgba(140,175,215,.35)';ctx.beginPath();ctx.arc(q.x+r*.25,y+r*.4,r*.55,0,7);ctx.fill()}
-  // powder thrown up ahead of the wall
-  ctx.fillStyle='rgba(255,255,255,.9)';for(let i=0;i<24;i++){const q=segScreen(sg,fr,(rnd(i)-.5)*7),y=yc-u*(500+((t*9+i*97)%900));ctx.fillRect(q.x+Math.sin(t*.1+i)*6,y,2.5,2.5)}
-}
 function drawFX(ctx,t){
   for(const f of FX){
     if(f.k==='line'){const a=f.x*6.283,r0=H*(.25+f.y*.2)+(8-f.life)*14,r1=r0+H*.25;ctx.strokeStyle='rgba(255,255,255,'+(f.life/10)+')';ctx.lineWidth=1.5;
@@ -651,10 +683,11 @@ function drawFX(ctx,t){
 }
 function post(ctx,t){
   // falling snow in front of everything
-  ctx.fillStyle='rgba(255,255,255,.85)';
-  for(let i=0;i<40;i++){const sp=.6+rnd(i)*1.6,x=((rnd(i+50)*W+Math.sin(t*.02+i)*20-skyX*W*.8*sp)%W+W)%W,y=((rnd(i+90)*H+t*sp*(1+P.speed/MAXS))%H);ctx.fillRect(x,y,sp>1.6?2.5:1.5,sp>1.6?2.5:1.5)}
+  const cv=segAt(P.z).cave;ctx.fillStyle=cv?'rgba(150,230,255,.6)':'rgba(255,255,255,.85)';
+  for(let i=0;i<(cv?14:40);i++){const sp=.6+rnd(i)*1.6,x=((rnd(i+50)*W+Math.sin(t*.02+i)*20-skyX*W*.8*sp)%W+W)%W,y=((rnd(i+90)*H+t*sp*(1+P.speed/MAXS))%H);ctx.fillRect(x,y,sp>1.6?2.5:1.5,sp>1.6?2.5:1.5)}
   // soft vignette and a cold blue tint at the edges
   const v=ctx.createRadialGradient(W/2,H*.6,H*.3,W/2,H*.6,Math.max(W,H)*.8);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(20,40,90,.35)');ctx.fillStyle=v;ctx.fillRect(0,0,W,H);
+  if(cv){ctx.fillStyle='rgba(40,110,220,.14)';ctx.fillRect(0,0,W,H)}
   if(P.boostT>0){ctx.fillStyle='rgba(92,242,255,'+(.08+Math.sin(t*.4)*.04)+')';ctx.fillRect(0,0,W,H);
     const g=ctx.createRadialGradient(W/2,H*.45,H*.2,W/2,H*.45,W*.7);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(180,240,255,.35)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
 }
@@ -706,8 +739,8 @@ const MODE={
   clearFrames:400,noCutscenes:true,
   get boss(){return boss},get player(){return P},
   get autopilot(){return autopilot},set autopilot(v){autopilot=v},
-  get entities(){return E},get bossSeg(){return BOSS_SEG},get avSeg(){return[AV_START,AV_END]},get cliffSeg(){return CLIFF_SEG},get ped(){return ped},get rescued(){return !!(ped&&ped.land>20)},
-  get state(){return{z:pz(),seg:Math.floor(pz()/SEG),N,BOSS_SEG,CP_SEG,fall:P&&P.fall,air:P&&P.air,speed:P&&P.speed,x:P&&P.x,tricks:P&&P.tricks,grinds:P&&P.grinds,combo:P&&P.combo,maxCombo:P&&P.maxCombo,cliffs:P&&P.cliffs,avSeen:P&&P.avSeen,avDone:P&&P.avDone,av:!!av,ts:TS,grind:!!(P&&P.grind),intro:introT<200,ents:E.length}},
+  get entities(){return E},get bossSeg(){return BOSS_SEG},get caveSeg(){return[CAVE_START,CAVE_END]},get cliffSeg(){return CLIFF_SEG},get ped(){return ped},get rescued(){return !!(ped&&ped.land>20)},
+  get state(){return{z:pz(),seg:Math.floor(pz()/SEG),N,BOSS_SEG,CP_SEG,fall:P&&P.fall,air:P&&P.air,speed:P&&P.speed,x:P&&P.x,tricks:P&&P.tricks,grinds:P&&P.grinds,combo:P&&P.combo,maxCombo:P&&P.maxCombo,cliffs:P&&P.cliffs,caveSeen:P&&P.caveSeen,caveDone:P&&P.caveDone,inCave:!!(P&&segAt(pz()).cave),ts:TS,grind:!!(P&&P.grind),intro:introT<200,ents:E.length}},
   get trackLength(){return N},
 };
 

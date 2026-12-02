@@ -524,34 +524,42 @@ function drawBoss(ctx,s,fr,t){
   if(b.portal){const r=w*1.2*b.portal;for(let i=5;i>0;i--){ctx.fillStyle=`hsla(${(t*4+i*50)%360},90%,${45+i*6}%,.8)`;ctx.beginPath();ctx.ellipse(p.x,y,r*i/5,r*1.4*i/5,0,0,7);ctx.fill()}}
 }
 function drawDaniela(ctx,x,y,sc,lean,spin,t,crash,kind,air,grind){
+  // Seen from behind: the board points down the slope (nose away from us), narrow and about her height long.
+  // Turning yaws the board into the turn; a 360 swings it all the way round.
   ctx.save();ctx.translate(x,y);ctx.scale(sc,sc);
   if(crash>0)ctx.rotate(Math.sin(crash*.5)*.8);
   if(spin>0&&kind==='flip'){ctx.translate(0,-30);ctx.rotate(spin*Math.PI*2);ctx.translate(0,30)}
-  else if(spin>0&&kind==='spin'){const sx=Math.cos(spin*Math.PI*2);ctx.scale(Math.abs(sx)<.15?.15*Math.sign(sx||1):sx,1)}
-  ctx.rotate(lean*.25+(grind?.05:0));
-  const grab=spin>0&&kind==='grab',c=grab?10:air?5:3;   // how deep the knees bend
-  // the board: long deck across her stance, kicked-up nose and tail, bindings
-  ctx.fillStyle='#160c2b';ctx.beginPath();ctx.moveTo(-31,-3);ctx.quadraticCurveTo(-38,-4,-36,-10);ctx.lineTo(36,-10);ctx.quadraticCurveTo(38,-4,31,-3);ctx.closePath();ctx.fill();
-  ctx.fillStyle=grad(ctx,-11,-4,[[0,'#ff5cf0'],[1,'#7b2fd6']]);ctx.beginPath();ctx.moveTo(-30,-5);ctx.quadraticCurveTo(-35,-6,-34,-10);ctx.lineTo(34,-10);ctx.quadraticCurveTo(35,-6,30,-5);ctx.closePath();ctx.fill();
-  ctx.fillStyle='#5cf2ff';ctx.fillRect(-26,-8.5,52,1.5);ctx.fillStyle='#ffd23f';ctx.fillRect(22,-9,6,2);ctx.fillRect(-28,-9,6,2);
-  ctx.fillStyle='#222';ctx.fillRect(-17,-12,9,4);ctx.fillRect(8,-12,9,4);
-  // legs: wide stance, bent knees
-  ctx.strokeStyle='#3d5a2a';ctx.lineWidth=7;ctx.lineCap='round';ctx.lineJoin='round';
-  ctx.beginPath();ctx.moveTo(-12,-13);ctx.lineTo(-17,-24+c);ctx.lineTo(-5,-33+c);ctx.moveTo(12,-13);ctx.lineTo(16,-24+c);ctx.lineTo(5,-33+c);ctx.stroke();
-  ctx.fillStyle='#2a1a10';ctx.fillRect(-17,-15,10,5);ctx.fillRect(7,-15,10,5);
-  // jacket and cape
-  const wv=Math.sin(t*.3)*3-lean*4;ctx.fillStyle='#c0262d';ctx.beginPath();ctx.moveTo(-10,-50+c);ctx.lineTo(10,-50+c);ctx.lineTo(15+wv,-26+c);ctx.lineTo(-15+wv,-26+c);ctx.fill();
-  ctx.fillStyle='#8f1a20';ctx.fillRect(-10,-50+c,20,3);
-  // arms: front arm points down the board's nose, back arm up for balance (or grabbing the board)
-  ctx.strokeStyle='#4f8a3a';ctx.lineWidth=5;ctx.beginPath();
-  if(grab){ctx.moveTo(8,-46+c);ctx.lineTo(14,-30+c);ctx.lineTo(18,-12);ctx.moveTo(-8,-46+c);ctx.lineTo(-24,-52+c)}
-  else{ctx.moveTo(8,-46+c);ctx.lineTo(20,-42+c-lean*5);ctx.lineTo(30,-38+c-lean*8);ctx.moveTo(-8,-46+c);ctx.lineTo(-20,-44+c+lean*5);ctx.lineTo(-27,-50+c+lean*8)}
-  ctx.stroke();ctx.fillStyle='#ffd3a8';ctx.beginPath();
-  if(grab){ctx.arc(18,-12,3,0,7);ctx.arc(-24,-52+c,3,0,7)}else{ctx.arc(30,-38+c-lean*8,3,0,7);ctx.arc(-27,-50+c+lean*8,3,0,7)}ctx.fill();
+  const ang=.22+lean*.45+(spin>0&&kind==='spin'?spin*Math.PI*2:0)+(grind?.25:0);
+  const hx=Math.sin(ang)*25,hy=-Math.cos(ang)*15;          // half the board: sideways it looks long, pointing away it is foreshortened
+  const nose=[hx,-5+hy],tail=[-hx,-5-hy];
+  // board: dark edge, deck, stripe; nose a touch narrower (further away)
+  ctx.lineCap='round';
+  const deck=(w,c)=>{ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(tail[0],tail[1]);ctx.lineTo(nose[0],nose[1]);ctx.stroke()};
+  deck(12,'#160c2b');deck(9,'#c23bd9');
+  ctx.strokeStyle='#ff5cf0';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(tail[0]*.8,tail[1]*.8-1);ctx.lineTo(nose[0]*.8,nose[1]*.8-1);ctx.stroke();
+  ctx.fillStyle='#5cf2ff';ctx.beginPath();ctx.arc(nose[0],nose[1],2,0,7);ctx.fill();
+  // feet on the bindings, one behind the other along the board
+  const ff=[hx*.42,-5+hy*.42],bf=[-hx*.42,-5-hy*.42];
+  ctx.fillStyle='#222';for(const f of [ff,bf])ctx.fillRect(f[0]-5,f[1]-3,10,5);
+  const c=(spin>0&&kind==='grab')?10:air?5:3;                // knee bend
+  const hipF=[4+hx*.12,-32+c-2],hipB=[-4-hx*.12,-32+c];
+  ctx.strokeStyle='#3d5a2a';ctx.lineWidth=6.5;ctx.lineJoin='round';ctx.beginPath();
+  ctx.moveTo(ff[0],ff[1]-2);ctx.lineTo((ff[0]+hipF[0])/2+5,(ff[1]+hipF[1])/2);ctx.lineTo(hipF[0],hipF[1]);
+  ctx.moveTo(bf[0],bf[1]-2);ctx.lineTo((bf[0]+hipB[0])/2-5,(bf[1]+hipB[1])/2);ctx.lineTo(hipB[0],hipB[1]);ctx.stroke();
+  ctx.fillStyle='#2a1a10';ctx.fillRect(ff[0]-5,ff[1]-6,10,4);ctx.fillRect(bf[0]-5,bf[1]-6,10,4);
+  // body turned sideways: slimmer jacket and cape
+  const wv=Math.sin(t*.3)*3-lean*4;ctx.fillStyle='#c0262d';ctx.beginPath();ctx.moveTo(-8,-50+c);ctx.lineTo(8,-50+c);ctx.lineTo(12+wv,-27+c);ctx.lineTo(-12+wv,-27+c);ctx.fill();
+  ctx.fillStyle='#8f1a20';ctx.fillRect(-8,-50+c,16,3);
+  // arms out for balance (front hand toward the nose), or one hand grabbing the board
+  const grab=spin>0&&kind==='grab';
+  const hf=grab?[nose[0]*.6,nose[1]*.6-2]:[16+hx*.5,-40+c+hy*.4-lean*6],hb=[-17-hx*.4,-46+c+lean*6];
+  ctx.strokeStyle='#4f8a3a';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(6,-46+c);ctx.lineTo((6+hf[0])/2+2,(-46+c+hf[1])/2);ctx.lineTo(hf[0],hf[1]);
+  ctx.moveTo(-6,-46+c);ctx.lineTo((-6+hb[0])/2,(-46+c+hb[1])/2+2);ctx.lineTo(hb[0],hb[1]);ctx.stroke();
+  ctx.fillStyle='#ffd3a8';ctx.beginPath();ctx.arc(hf[0],hf[1],3,0,7);ctx.arc(hb[0],hb[1],3,0,7);ctx.fill();
   // head from behind: blonde hair, pink headband, swinging ponytail
-  ctx.fillStyle='#f2c14e';ctx.beginPath();ctx.arc(0,-57+c,8.5,0,7);ctx.fill();
-  ctx.fillStyle='#d9a531';ctx.beginPath();ctx.arc(0,-54+c,6.5,0,Math.PI);ctx.fill();
-  ctx.fillStyle='#ff3fa4';ctx.fillRect(-8.5,-62+c,17,3);
+  ctx.fillStyle='#f2c14e';ctx.beginPath();ctx.arc(0,-57+c,8,0,7);ctx.fill();
+  ctx.fillStyle='#d9a531';ctx.beginPath();ctx.arc(0,-54+c,6,0,Math.PI);ctx.fill();
+  ctx.fillStyle='#ff3fa4';ctx.fillRect(-8,-62+c,16,3);
   const pt=Math.sin(t*.25)*4-lean*7;ctx.strokeStyle='#f2c14e';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(0,-62+c);ctx.quadraticCurveTo(pt,-54+c,pt*1.5,-42+c);ctx.stroke();
   ctx.restore();
 }
@@ -561,7 +569,7 @@ function drawPlayer(ctx,t){
   const air=Math.max(0,P.y-groundY(z));const y=g.y-g.s*air*H/2;
   if(P.fall){const k=Math.min(1,P.fall/40);ctx.globalAlpha=1-k}
   // shadow shows how high she is
-  if(!segAt(z).gap){ctx.fillStyle='rgba(30,60,110,.28)';ctx.beginPath();ctx.ellipse(g.x,g.y,36*sc*(1-Math.min(.6,air/2000)),5*sc,0,0,7);ctx.fill()}
+  if(!segAt(z).gap){ctx.fillStyle='rgba(30,60,110,.28)';ctx.beginPath();ctx.ellipse(g.x,g.y,16*sc*(1-Math.min(.6,air/2000)),7*sc,0,0,7);ctx.fill()}
   if(P.inv>0&&P.crash<=0&&Math.floor(P.inv/4)%2===0){ctx.globalAlpha=1;return}
   drawDaniela(ctx,g.x,y,sc,P.lean,P.trick/26,t,P.crash,P.tkind,P.air,P.grind);ctx.globalAlpha=1;
   P._sx=g.x;P._sy=y;P._sc=sc;

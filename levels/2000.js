@@ -5,7 +5,7 @@
    This decade runs its own game mode (L.mode); the engine keeps menus, saves, lives and pause. */
 (function(){
 const ptext=window.DX_PTEXT;
-const H=288;let W=512;
+const H=288;let W=512,KS=2.5;   // world in 288-high logical units, drawn KS times bigger on the 720p canvas
 const SEG=200,RW=2000,CAMH=1000,DEPTH=1/Math.tan(50*Math.PI/180),DRAW=150;
 const PLAYER_Z=CAMH*DEPTH*1.4;           // player stands this far in front of the camera
 const MAXS=SEG*.75,GRAV=2.6;               // top speed (units/frame) and gravity
@@ -85,7 +85,7 @@ function groundY(z){const s=segAt(z),p=(z%SEG)/SEG;return s.p1.world.y+(s.p2.wor
 
 /* ---------- game state ---------- */
 let API_=null,GEN=0,FOV=1,introBird=null;const SPR=()=>API_&&API_.S;
-let TRAIL=[],ped=null,PZR=0,TS=1,ORB=0,cliffT=0,callout=null;
+let TRAIL=[],ped=null,PZR=0,TS=1,ORB=0,cliffT=0,callout=null,HS=0,ROLL=0;
 let P=null,E=[],FX=[],SHOTS=[],boss=null,camY=0,skyX=0,introT=0,clearT=0,autopilot=false,pops=[];
 const ENT_DEF={rock:{w:.26,h:160},tree:{w:.32,h:1400},snowman:{w:.3,h:560},goat:{w:.3,h:480},ball:{w:.3,h:360},
   ice:{w:.6,h:0,flat:true},fruit:{w:.25,h:0,pick:true,float:260},gem:{w:.25,h:0,pick:true,float:300},gate:{w:2.2,h:0,flat:true},
@@ -126,6 +126,7 @@ function update(api,phase,pressed){
     P.speed=Math.min(P.speed+.6,MAXS*.25);moveZ();updFX();
     introBird={z:pz()+SEG*(4+introT*.13),x:Math.sin(introT*.03)*.4,y:1100+introT*5};return}
   introBird=boss?null:{z:pz()+SEG*(30+Math.sin(G.t*.01)*5),x:Math.sin(G.t*.012)*.5,y:2100+Math.sin(G.t*.05)*150};
+  if(HS>0){HS--;return}                                   // hitstop
   const god=api.god;
   // steering
   let st=(api.kR()?1:0)-(api.kL()?1:0);
@@ -150,7 +151,8 @@ function update(api,phase,pressed){
   FOV+=((P.boostT>0?1.28:1)-FOV)*.08;
   if(P.air)P.boost=Math.min(100,P.boost+.12);
   // jump
-  if((api.takeJump()||P.wantJump)&&!P.air&&P.crash<=0&&!P.fall){P.air=true;P.vy=P.grind?30:Math.max(0,P.vy)+34;P.grind=null;api.SFX.jump();P.wantJump=false}
+  const jp=api.takeJump();if(jp&&P.air)P.jbuf=9;else if(P.jbuf>0)P.jbuf--;
+  if((jp||P.wantJump||(P.jbuf>0&&!P.air))&&!P.air&&P.crash<=0&&!P.fall){P.jbuf=0;P.st=1;P.air=true;P.vy=P.grind?30:Math.max(0,P.vy)+34;P.grind=null;api.SFX.jump();P.wantJump=false}
   P.wantJump=false;
   if(P.cd>0)P.cd--;
   if(boss&&boss.dead&&ped){P.boostT=0;P.speed=Math.min(P.speed,Math.max(6,(ped.z-SEG*1.4-pz())*.035))} // slow down to pick Pedros up
@@ -168,7 +170,7 @@ function update(api,phase,pressed){
     if(cur.gap||segAt(pz()+SEG*2).gap)P.speed=Math.max(P.speed,MAXS*.6); // always carry over a crevasse once airborne
     if(P.trick>0){P.trick+=TS;if(P.trick>26)trickDone(api,500,30)}
     if(P.y<=g&&!cur.gap){ // landing
-      P.air=false;P.y=g;P.vy=0;P.autoTrick=false;
+      P.air=false;P.sq=Math.min(1,.4+Math.abs(P.vy)/60);P.y=g;P.vy=0;P.autoTrick=false;api.SFX.bump();
       if(P.trick<=0||P.trick>=13){if(P.cliff){P.cliffs++;addCombo(api,1000,'HUGE AIR');call('HUGE AIR!')}else if(P.bigAir)addCombo(api,200,'BIG AIR')}
       P.cliff=false;P.bigAir=false;
       if(P.trick>=13)trickDone(api,300,20); // more than half way round: a sketchy but landed trick
@@ -178,9 +180,12 @@ function update(api,phase,pressed){
   }
   if(P.fall){P.fall++;P.speed*=.9;if(P.fall>50){if(god){rescue()}else{api.SFX.die();P.dead=true;api.loseLife();return}}}
   // camera follows the ground, not the jump, so jumps feel high
-  camY+=((cur.gap?Math.max(g,P.y-200):g)+CAMH-camY)*.25;
+  camY+=(Math.max(cur.gap?Math.max(g,P.y-200):g,P.y-1300)+CAMH-camY)*.25;   // follow the snow, but never lose her on big air
+  P.sq=(P.sq||0)*.82;P.st=(P.st||0)*.8;ROLL+=(-P.lean*.045*(P.air?.5:1)-ROLL)*.12;
   skyX+=seg.curve*sp*.002;
   if(P.inv>0)P.inv--;
+  if(api.G.t%8===0&&P.speed>MAXS*.4)api.noise(.14,.006+.018*P.speed/MAXS,0,2500+P.speed*8);   // wind rushing past
+  if(!P.air&&Math.abs(P.lean)>.55&&api.G.t%6===0)api.noise(.08,.03,0,4000);           // carving spray
   // energy
   P.energy-=100/(60*55);if(god)P.energy=Math.max(P.energy,50);
   if(P.energy<=0){P.dead=true;api.SFX.die();api.loseLife();return}
@@ -231,7 +236,7 @@ function wrapArena(){ // the valley is endless while the boss fight lasts: jump 
 function rescue(){P.fall=0;P.air=false;let s=segAt(pz());while(s.gap){P.z+=SEG;s=segAt(pz())}P.y=groundY(pz());P.vy=0}
 function crash(api,god,why){
   if(P.inv>0)return;
-  P.crash=40;P.inv=90;P.speed*=.35;P.trick=0;P.autoTrick=false;P.combo=0;P.comboT=0;api.SFX.hit();api.G.shake=10;
+  P.crash=40;P.inv=90;HS=5;P.speed*=.35;P.trick=0;P.autoTrick=false;P.combo=0;P.comboT=0;api.SFX.hit();api.G.shake=10;
   if(!god)P.energy-=15;
   for(let i=0;i<14;i++)FX.push({k:'snow',x:0,y:-10,vx:(Math.random()-.5)*6,vy:-Math.random()*4,life:30});
   if(P.energy<=0&&!god){P.dead=true;api.SFX.die();api.loseLife()}
@@ -346,16 +351,19 @@ function pilot(){
 function project(p,cx,cy,cz,off){
   p.camera.x=(p.world.x||0)-cx;p.camera.y=p.world.y-cy;p.camera.z=p.world.z-cz+(off||0);
   p.screen.scale=DEPTH/FOV/p.camera.z;
-  p.screen.x=Math.round(W/2+p.screen.scale*p.camera.x*PXU);
-  p.screen.y=Math.round(H/2-p.screen.scale*p.camera.y*H/2);
-  p.screen.w=Math.round(p.screen.scale*RW*PXU);
+  p.screen.x=W/2+p.screen.scale*p.camera.x*PXU;
+  p.screen.y=H/2-p.screen.scale*p.camera.y*H/2;
+  p.screen.w=p.screen.scale*RW*PXU;
 }
 const toScreen=(x,y,z,cx)=>{const cz=z-P.z;if(cz<=40)return null;const sc=DEPTH/cz;return{x:W/2+sc*(x*RW-cx)*PXU,y:H/2-sc*(y-camY)*H/2,s:sc}};
 let lastCX=[];
 const camX=()=>Math.sin(cliffT*.03)*ORB*RW*.22;
 function render(ctx,api,state){
-  const roll=Math.sin(cliffT*.03)*ORB*.14;
-  ctx.save();if(ORB>.01){ctx.translate(W/2,H/2);ctx.rotate(roll);ctx.scale(1+ORB*.18,1+ORB*.18);ctx.translate(-W/2,-H/2)}
+  ctx.save();ctx.scale(KS,KS);try{render1(ctx,api,state)}finally{ctx.restore()}
+}
+function render1(ctx,api,state){
+  const roll=Math.sin(cliffT*.03)*ORB*.14+ROLL;   // the camera banks into her turns
+  ctx.save();{const z=1+ORB*.18+Math.abs(ROLL)*1.2;ctx.translate(W/2,H/2);ctx.rotate(roll);ctx.scale(z,z);ctx.translate(-W/2,-H/2)}
   if(P)PZR=pz();
   renderWorld(ctx,api,state);
   ctx.restore();
@@ -471,8 +479,9 @@ function drawSeg(ctx,s,n){
     return}
   // groomed piste with corduroy bands, blue edges; ramps get orange stripes
   poly(fc('#9fc3e6'),a.x,a.w*1.1,b.x,b.w*1.1);
-  poly(fc(s.ramp?(band?'#ff9a3c':'#ffffff'):(band?'#ffffff':'#f2f8ff')),a.x,a.w,b.x,b.w);
-  if(!s.ramp&&s.index%2===0){ctx.globalAlpha=.25;poly(fc('#cfe3f5'),a.x,a.w*.02,b.x,b.w*.02);ctx.globalAlpha=1}
+  poly(fc(s.ramp?(band?'#ff9a3c':'#ffffff'):(band?'#ffffff':'#edf3fa')),a.x,a.w,b.x,b.w);
+  if(!s.ramp){ // groomer corduroy: lines running down the slope make the speed easy to feel
+    ctx.globalAlpha=.22;for(const k of [-.72,-.48,-.24,0,.24,.48,.72]){const c=band?'#c4d8ee':'#b3cbe6';poly(fc(c),a.x+a.w*k,a.w*.012,b.x+b.w*k,b.w*.012)}ctx.globalAlpha=1;}
   if(s.ramp){ctx.globalAlpha=.5;poly('#ffffff',a.x,a.w*.5,b.x,b.w*.5);ctx.globalAlpha=1}
   // sparkle
   if(n<40&&rnd(s.index)<.5){ctx.fillStyle='rgba(255,255,255,.9)';const sx=a.x+(rnd(s.index+3)-.5)*a.w*3;ctx.fillRect(sx,a.y-2,1.5,1.5)}
@@ -506,8 +515,8 @@ function drawEntsAndActors(ctx,list,t){
   for(const it of items){const s=it.s;if(!s||s.p1.camera.z<=DEPTH)continue;const fr=(it.d%SEG)/SEG;
     const cl=it.boss?false:clipFor(ctx,list.indexOf(s));try{
     if(it.boss){drawBoss(ctx,s,fr,t);continue}
-    if(it.bird){const p=segScreen(s,fr,it.bird.x),w=Math.max(42,p.s*.9*RW*PXU),y=p.y-p.s*it.bird.y*H/2;drawPedros(ctx,p.x,y+w*.24,w*.36,t,true);drawBirdAt(ctx,p.x,y,w,t,false);continue}
-    if(it.ped){const S=SPR();if(!S)continue;const sp=S.boyTop.c,p=segScreen(s,fr,ped.x),hpx=p.s*HERO_H*.85*H/2,k=hpx/(sp.height*1.5-4),w=k*sp.width,y=p.y-p.s*ped.h*H/2;
+    if(it.bird){const p=segScreen(s,fr,it.bird.x),w=Math.max(42,p.s*.9*RW*PXU),y=p.y-p.s*it.bird.y*H/2;drawPedros(ctx,p.x,y+w*.21,w*.14,t,true);drawBirdAt(ctx,p.x,y,w,t,false);continue}
+    if(it.ped){const p=segScreen(s,fr,ped.x),hpx=p.s*HERO_H*.85*H/2,w=hpx/116*34,y=p.y-p.s*ped.h*H/2;
       ctx.fillStyle='rgba(30,60,110,.25)';ctx.beginPath();ctx.ellipse(p.x,p.y,w*.6,Math.max(1,w*.12),0,0,7);ctx.fill();
       drawPedros(ctx,p.x,y-hpx,w,t,ped.h>0,ped.land>20);ped._sx=p.x;ped._sy=y-hpx;continue}
     if(it.rail){drawRail(ctx,it.rail,it.k,it.s,list,t);continue}
@@ -556,25 +565,10 @@ function drawEnt(ctx,e,s,fr,t){
   }
   ctx.restore();
 }
-function drawBirdAt(ctx,x,y,w,t,flip,shrink){
-  const S=SPR();if(!S)return;
-  const spr=S.bigBird[Math.floor(t/6)%2];const k=w/spr.c.width*(shrink===undefined?1:shrink);
-  ctx.save();ctx.translate(x,y);ctx.scale(flip?-k:k,k);ctx.drawImage(spr.c,-spr.c.width/2,-spr.c.height/2);ctx.restore();
-}
-function drawPedros(ctx,x,y,w,t,hang,wave){
-  const S=SPR();if(!S)return;const s=S.boyTop;const k=w/s.c.width;
-  ctx.save();ctx.translate(x,y);ctx.scale(k,k);const cw=s.c.width,ch=s.c.height,lh=ch*.5,lw=Math.max(2,cw*.12);
-  const sw=hang?Math.sin(t*.25)*cw*.12:0;ctx.rotate(hang?Math.sin(t*.12)*.12:0);
-  // arms: up holding the talons while carried, waving when safe
-  ctx.strokeStyle='#e8b48a';ctx.lineWidth=Math.max(2,cw*.1);ctx.lineCap='round';ctx.beginPath();
-  if(hang){ctx.moveTo(-cw*.3,ch*.35);ctx.lineTo(-cw*.14,-ch*.32);ctx.moveTo(cw*.3,ch*.35);ctx.lineTo(cw*.14,-ch*.32)}
-  else if(wave){const a=Math.sin(t*.3)*cw*.15;ctx.moveTo(cw*.32,ch*.4);ctx.lineTo(cw*.55+a,-ch*.1)}
-  ctx.stroke();
-  // legs dangle and kick while he hangs
-  ctx.fillStyle='#4a3324';ctx.save();ctx.translate(-lw*.8,ch-4);ctx.rotate(hang?Math.sin(t*.3)*.5:0);ctx.fillRect(-lw/2,0,lw,lh);ctx.restore();
-  ctx.save();ctx.translate(lw*.8,ch-4);ctx.rotate(hang?-Math.sin(t*.3+1)*.5:0);ctx.fillRect(-lw/2,0,lw,lh);ctx.restore();
-  ctx.drawImage(s.c,-cw/2+sw*.2,0);ctx.restore();
-}
+function drawBirdAt(ctx,x,y,w,t,flip,shrink){ // the shared vector bird, w = wingspan in pixels
+  const k=w/210*(shrink===undefined?1:shrink);ctx.save();if(flip){ctx.translate(x,0);ctx.scale(-1,1);ctx.translate(-x,0)}window.DXART.bird(ctx,x,y,k,t);ctx.restore()}
+function drawPedros(ctx,x,y,w,t,hang,wave){ // y = top (his hands when hanging), w = his width
+  const k=w/34;window.DXART.pedros(ctx,x,y+(hang?112:116)*k,k,t,hang?'hang':wave?'wave':'stand')}
 function drawRail(ctx,e,k,s,list,t){ // one segment-long piece of a rail or a box
   const i=list.indexOf(s);const s2=list[i+1];if(!s2||s.p1.camera.z<=DEPTH)return;
   const a=segScreen(s,0,e.x),b=segScreen(s2,0,e.x);if(a.y-4>s.clip)return;
@@ -599,8 +593,8 @@ function drawBoss(ctx,s,fr,t){
   const b=boss,p=segScreen(s,fr,b.x),k=p.s;const y=p.y-k*(b.y)*H/2,w=k*.75*RW*PXU;
   // shadow on the snow
   ctx.fillStyle='rgba(30,60,110,.25)';ctx.beginPath();ctx.ellipse(p.x,p.y,w*.5,Math.max(1,w*.08),0,0,7);ctx.fill();
-  if(!b.released)drawPedros(ctx,p.x,y+w*.24,w*.36,t,true);
-  ctx.save();if(b.inv>0&&b.inv%6<3)ctx.filter='brightness(2.5)';drawBirdAt(ctx,p.x,y,w,t,false);ctx.restore();
+  if(!b.released)drawPedros(ctx,p.x,y+w*.25,w*.165,t,true);
+  ctx.save();if(b.inv>0&&b.inv%6<3)ctx.globalAlpha=.55;drawBirdAt(ctx,p.x,y,w*1.2,t,false);ctx.restore();
   // ice armour, breaking off in phases
   if(!b.dead&&b.phase<2){ctx.save();ctx.globalAlpha=.75;ctx.fillStyle=grad(ctx,y-w*.3,y+w*.2,[[0,'#e6fbff'],[1,'#5fb6e8']]);
     const plates=b.phase===0?[[-.25,-.1],[0,-.15],[.22,-.08],[-.1,.08],[.12,.1]]:[[-.2,-.05],[.15,.05]];
@@ -657,7 +651,8 @@ function drawPlayer(ctx,t){
   // shadow shows how high she is
   if(!segAt(z).gap){ctx.fillStyle='rgba(30,60,110,.28)';ctx.beginPath();ctx.ellipse(g.x,g.y,16*sc*(1-Math.min(.6,air/2000)),7*sc,0,0,7);ctx.fill()}
   if(P.inv>0&&P.crash<=0&&Math.floor(P.inv/4)%2===0){ctx.globalAlpha=1;return}
-  drawDaniela(ctx,g.x,y,sc,P.lean,P.trick/26,t,P.crash,P.tkind,P.air,P.grind);ctx.globalAlpha=1;
+  {const q=P.sq||0,e=P.st||0;ctx.save();ctx.translate(g.x,y);ctx.scale(1+q*.2-e*.08,1-q*.24+e*.14);ctx.translate(-g.x,-y);   // squash on landing, stretch on take-off
+  drawDaniela(ctx,g.x,y,sc,P.lean,P.trick/26,t,P.crash,P.tkind,P.air,P.grind);ctx.restore()}ctx.globalAlpha=1;
   P._sx=g.x;P._sy=y;P._sc=sc;
 }
 function drawFX(ctx,t){
@@ -682,6 +677,9 @@ function drawFX(ctx,t){
   ctx.globalAlpha=1;
 }
 function post(ctx,t){
+  const sp=P.speed/MAXS;if(sp>.8&&!segAt(P.z).cave){ctx.strokeStyle=`rgba(255,255,255,${(sp-.8)*1.6})`;ctx.lineWidth=1;
+    for(let i=0;i<8;i++){const a=rnd(i+(t>>1)%17)*6.283,r0=H*.42,x=W/2+Math.cos(a)*r0*1.4,y=H*.5+Math.sin(a)*r0;if(Math.abs(Math.cos(a))<.5)continue;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+Math.cos(a)*28,y+Math.sin(a)*20);ctx.stroke()}}
+  if(HS>0){ctx.fillStyle='rgba(255,255,255,.35)';ctx.fillRect(0,0,W,H)}
   // falling snow in front of everything
   const cv=segAt(P.z).cave;ctx.fillStyle=cv?'rgba(150,230,255,.6)':'rgba(255,255,255,.85)';
   for(let i=0;i<(cv?14:40);i++){const sp=.6+rnd(i)*1.6,x=((rnd(i+50)*W+Math.sin(t*.02+i)*20-skyX*W*.8*sp)%W+W)%W,y=((rnd(i+90)*H+t*sp*(1+P.speed/MAXS))%H);ctx.fillRect(x,y,sp>1.6?2.5:1.5,sp>1.6?2.5:1.5)}
@@ -718,15 +716,17 @@ function hud(ctx,api,t){
 
 /* ---------- decade renderer pieces the engine still uses ---------- */
 const R={
-  resize(w){W=w},
-  card(ctx,L,t){
+  resize(w,h){KS=(h||720)/H;W=w/KS},
+  card(ctx,L,t){ctx.save();ctx.scale(KS,KS);try{this.card1(ctx,L,t)}finally{ctx.restore()}},
+  card1(ctx,L,t){
     const k=Math.min(1,t/20);ctx.fillStyle=`rgba(8,20,48,${.85*k})`;ctx.fillRect(0,0,W,H);
     const sc=10,w=ptext(ctx,L.year,0,-300,sc,'#000',false),x=Math.round(W/2-w/2);
     ctx.save();ctx.shadowColor='#5cf2ff';ctx.shadowBlur=24;ptext(ctx,L.year,x,84,sc,(t>>3)%2?'#e8fdff':'#ffffff');ctx.restore();
     ctx.fillStyle=grad(ctx,0,0,[[0,'#5cf2ff'],[1,'#ff3fa4']]);ctx.fillRect(W/2-110,160,220*Math.min(1,t/40),3);
     ctx.fillStyle='#e8fdff';ctx.font='900 18px Rubik,sans-serif';ctx.textAlign='center';ctx.fillText('SNOW PEAK RUSH',W/2,196);
   },
-  warpIn(ctx,L,t){const k=1-t/60;if(k<=0)return;ctx.fillStyle=`rgba(255,255,255,${k})`;ctx.fillRect(0,0,W,H);
+  warpIn(ctx,L,t){ctx.save();ctx.scale(KS,KS);try{this.warpIn1(ctx,L,t)}finally{ctx.restore()}},
+  warpIn1(ctx,L,t){const k=1-t/60;if(k<=0)return;ctx.fillStyle=`rgba(255,255,255,${k})`;ctx.fillRect(0,0,W,H);
     ctx.strokeStyle=`rgba(92,242,255,${k})`;ctx.lineWidth=2;for(let i=0;i<24;i++){const a=i/24*6.28,r1=40*(1-k)+10,r2=r1+H*k;ctx.beginPath();ctx.moveTo(W/2+Math.cos(a)*r1,H/2+Math.sin(a)*r1);ctx.lineTo(W/2+Math.cos(a)*r2,H/2+Math.sin(a)*r2);ctx.stroke()}},
   // unused side-view hooks kept so the engine never trips
   sky(){},back(){},tile(){},hud(){},text(){},heart(){},portal(){},shot(){},ride(){},thing(){},fruit(){},
@@ -747,7 +747,7 @@ const MODE={
 DX.registerLevel({
   id:'2000',year:2000,
   name:'2000 · פסגת השלג',tagline:'סנובורד בתלת-ממד במורד ההר',
-  res:[512,H],tile:32,
+  res:[1280,720],tile:80,hires:true,
   sprites:{smooth:true,heroHeight:1.75,shade:true},
   birdColors:{body:'#3b4a6b',belly:'#a8e0ff',wing:'#24304a',dark:'#0d1424',beak:'#ffd23f',beakD:'#ff8a1a'},
   bossColors:{body:'#3b4a6b',belly:'#a8e0ff',wing:'#24304a',dark:'#0d1424',beak:'#ffd23f',beakD:'#ff8a1a'},

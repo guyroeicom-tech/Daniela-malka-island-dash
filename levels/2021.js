@@ -92,13 +92,13 @@ build();
 
 /* ---------- game state ---------- */
 let API_=null,GEN=0,P=null,E=[],FX=[],ROCKETS=[],boss=null,ped=null,introT=0,clearT=0,autopilot=false,pops=[],callout=null;
-let CX=0,CY=0,BGX=0,T=0,LAND=null,hinted=false;
-function reset(api,opts){
+let CX=0,CY=0,BGX=0,T=0,LAND=null,hinted=false,HS=0;
+function reset(api,opts){HS=0;
   API_=api;GEN++;
   const cp=opts&&opts.checkpoint;
   const x=cp?safeX(cp.seg*100):400;
   P={x,y:gy(x),vx:0,vy:0,s:cp?4:0,ang:gAng(x),air:false,rot:0,flip:0,flipsDone:0,airT:0,lastG:gy(x),
-     energy:100,boost:cp?45:30,boostT:0,dead:false,inv:cp?90:0,crash:0,fall:0,cd:0,wheelie:0,wh:0,sq:0,wr:0,lean:0,
+     energy:100,av:0,boost:cp?45:30,boostT:0,dead:false,inv:cp?90:0,crash:0,fall:0,cd:0,wheelie:0,wh:0,sq:0,wr:0,lean:0,
      tricks:0,flips:0,wheelies:0,gaps:0,megas:0,drones:0,combo:0,comboT:0,maxCombo:0,missiles:0,hasSword:false,onGround:true,bHeld:false};
   E=ENT0.filter(e=>e.x>x+200).map(e=>Object.assign({},e,{alive:true,t:0}));
   if(cp)E.push(...ENT0.filter(e=>e.k==='flag'&&e.x<=x+200&&e.x>x-400).map(e=>Object.assign({},e,{alive:true,lit:true,t:0})));
@@ -126,7 +126,9 @@ function update(api,phase,pressed){
     if(introT%4===0)FX.push({k:'smoke',x:P.x-64,y:P.y-60,vx:-1-Math.random(),vy:-.6,life:40,max:40,r:6});
     updFX();camera();return}
   const god=api.god;
+  if(HS>0){HS--;return}                                   // hitstop: a short freeze sells the impact
   let gas=api.kR(),brake=api.kL(),jump=api.takeJump();
+  if(jump&&P.air)P.jbuf=9;else if(P.jbuf>0){P.jbuf--;if(!P.air&&P.crash<=0){jump=true;P.jbuf=0}}   // jump pressed just before landing still counts
   if(autopilot){const a=pilot();gas=a.gas;brake=a.brake;if(a.jump)jump=true;if(a.trick)trick(api);if(a.boost)startBoost(api)}
   const bKey=api.keys.ShiftLeft||api.keys.ShiftRight||api.keys.KeyB;if(bKey&&!P.bHeld)startBoost(api);P.bHeld=bKey;
   if(P.crash>0){P.crash--;gas=false;jump=false;brake=false}
@@ -141,6 +143,7 @@ function update(api,phase,pressed){
     if(P.fall>55){if(god)rescue();else{api.SFX.die();P.dead=true;api.loseLife();return}}
     updFX();camera();return}
   if(!P.air)groundStep(api,gas,brake);
+  if(G.t%8===0&&P.s>4)api.noise(.14,.005+.012*Math.min(1,P.s/12),0,1800+P.s*120);   // wind rushing past, louder with speed
   if(!P.air&&jump&&P.crash<=0){const a=gAng(P.x);P.air=true;P.vx=P.s*Math.cos(a);P.vy=P.s*Math.sin(a)-8.6;P.rot=0;P.flipsDone=0;P.airT=0;P.lastG=P.y;P.sq=0;endWheelie(api);api.SFX.jump()}
   else if(P.air){const g0=GEN;airStep(api,god,brake,gas);if(GEN!==g0)return}
   if(P.fall){updFX();camera();return}
@@ -172,8 +175,8 @@ function groundStep(api,gas,brake){
   const nx=P.x+P.s*Math.cos(a),ny=gy(nx),vy=P.s*Math.sin(a);
   if(ny>P.y+vy+GR*1.3&&P.s>2){                                     // the ground falls away faster than gravity: take off
     P.air=true;P.vx=P.s*Math.cos(a);P.vy=vy;P.x=nx;P.y+=vy;P.rot=0;P.flipsDone=0;P.airT=0;P.lastG=P.y;endWheelie(api);
-    if(a<-.45){api.SFX.jump();P.ramp=true;if(!hinted&&!autopilot){hinted=true;P.hintT=1;api.showCap('באוויר: עזבו את הגז! ◀ ▶ מטים את האופנוע, נוחתים עם שני הגלגלים')}}else P.ramp=false;return}
-  P.x=nx;P.y=ny;P.ang=gAng(P.x);
+    if(a<-.45){api.SFX.jump();P.ramp=true;if(!hinted&&!autopilot){hinted=true;P.hintT=1;api.showCap('באוויר האופנוע מתייצב לבד לנחיתה. ◀ מטה אחורה, 🌀 סלטה')}}else P.ramp=false;return}
+  P.x=nx;P.y=ny;P.ang+=wrapA(gAng(P.x)-P.ang)*.4;P.av=0;   // follows the ground smoothly over bumps
   // wheelie
   if(P.wheelie>0){P.wheelie++;if(P.wheelie%12===0){api.G.score+=20}if(P.wheelie>80)endWheelie(api)}
   P.wh+=((P.wheelie>0?.42:0)-P.wh)*.15;
@@ -192,10 +195,11 @@ function airStep(api,god,brake,gas){
   LAND=predictLand();
   // rotation: the flip trick, leaning back with ◀, otherwise the bike levels itself to the landing
   const tg=gAng(LAND.x);
-  if(P.flip>0){P.ang-=.19;P.rot-=.19;P.flip++}
-  else if(brake){P.ang-=.07;P.rot-=.07}
-  else if(gas){P.ang+=.05;P.rot+=.05}
-  else{const d=wrapA(tg-P.ang),st=clamp(d*.08,-.045,.045);P.ang+=st;P.rot+=st}
+  // smooth spin: the bike has angular speed that eases in and out, never snaps
+  if(P.flip>0){P.av+=(-.2-P.av)*.3;P.flip++}
+  else if(brake)P.av+=(-.07-P.av)*.15;                            // ◀ leans back
+  else{const d=wrapA(tg-P.ang);P.av+=d*.012-P.av*.12;P.av=clamp(P.av,-.09,.09)}   // levels itself for the landing
+  P.ang+=P.av;P.rot+=P.av;
   if(P.rot<=-TAU*(P.flipsDone+1)+.3){P.flipsDone++;P.flip=0;P.tricks++;P.flips++;api.SFX.power();P.boost=Math.min(100,P.boost+25)}
   g=gapAt(P.x);
   if(g){if(P.y>g.water){startFall(api);return}return}
@@ -203,7 +207,7 @@ function airStep(api,god,brake,gas){
     const ga=gAng(P.x),d=Math.abs(wrapA(P.ang-ga));
     P.air=false;P.y=gy(P.x);P.flip=0;
     if(d>.8){P.ang=ga;P.s=Math.max(1,P.vx*.4);crash(api,god);return}
-    P.s=Math.max(0,P.vx*Math.cos(ga)+P.vy*Math.sin(ga));P.ang=ga;P.sq=clamp(P.vy/12,0,1);
+    P.s=Math.max(0,P.vx*Math.cos(ga)+P.vy*Math.sin(ga));P.av=0;P.sq=clamp(P.vy/12,0,1);
     const hard=P.vy>12;api.SFX.bump&&api.SFX.bump();if(hard)api.G.shake=Math.max(api.G.shake,5);
     for(let i=0;i<10;i++)FX.push({k:mudAt(P.x)?'mud':'dust',x:P.x+(Math.random()-.5)*90,y:P.y-4,vx:(Math.random()-.5)*4,vy:-1-Math.random()*2,g:.1,life:30,max:30,r:5+Math.random()*6});
     const crossed=GAPS.find(q=>px>q.x0-400&&q.x1<=P.x&&q.x1>P.x-900&&!q.done);
@@ -219,7 +223,7 @@ function rescue(){P.fall=0;P.air=false;const g=gapAt(P.x)||GAPS.find(q=>q.x0>P.x
 function endWheelie(api){if(P.wheelie>30){P.tricks++;P.wheelies++;addCombo(api,250+P.wheelie*3,'WHEELIE')}P.wheelie=0}
 function crash(api,god){
   if(P.inv>0&&!P.air){P.crash=Math.max(P.crash,10);return}
-  P.crash=50;P.inv=100;P.s*=.3;P.vx*=.3;P.flip=0;P.wheelie=0;P.combo=0;P.comboT=0;api.SFX.hit();api.G.shake=10;
+  P.crash=50;P.inv=100;P.s*=.3;P.vx*=.3;P.flip=0;P.wheelie=0;P.combo=0;P.comboT=0;api.SFX.hit();api.G.shake=10;HS=6;
   if(!god)P.energy-=15;
   for(let i=0;i<16;i++)FX.push({k:'dust',x:P.x,y:P.y-30,vx:(Math.random()-.5)*6,vy:-Math.random()*4,life:34,max:34,r:6+Math.random()*6});
   if(P.energy<=0&&!god){P.dead=true;api.SFX.die();api.loseLife()}
@@ -352,7 +356,7 @@ function icon(){return boss&&!boss.dead?'🚀':'⚡'}
 function pilot(){
   const r={gas:true,brake:false,jump:false,trick:false,boost:false};
   if(P.air){r.gas=false;if(!P.flip&&LAND&&!LAND.water&&LAND.f>50&&P.flipsDone===0&&P.airT>3)r.trick=true;
-    if(!P.flip&&LAND){const d=wrapA(gAng(LAND.x)-P.ang);if(d<-.12)r.brake=true;else if(d>.12)r.gas=true}return r}
+    if(!P.flip&&LAND){const d=wrapA(gAng(LAND.x)-P.ang);if(d<-.35)r.brake=true}return r}
   const v=Math.max(3,P.s);
   // jump when a jump right now carries her over the next drone or bomb (simulated ahead)
   const haz=E.filter(e=>e.alive&&(e.k==='drone'||(e.k==='bomb'&&e.ground))&&e.x>P.x-40&&e.x-P.x<520&&!(P.boostT>0&&P.boost>12&&e.k==='drone'));
@@ -555,76 +559,7 @@ function drawDrone(ctx,x,y,t,e){
   ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-7.5,0.5,1.4,0,TAU);ctx.fill();
   ctx.restore();
 }
-/* --- the bird (vector): red, crested, carrying Pedros; robot armour for the boss --- */
-function drawBird(ctx,x,y,s,t,o){
-  o=o||{};ctx.save();ctx.translate(x,y);ctx.scale(s,s);
-  const f=Math.sin(t*.22);
-  const wing=(c,c2,k)=>{ctx.save();ctx.translate(-6,-14);ctx.rotate(-.5-f*.75*k);ctx.fillStyle=lin(ctx,0,0,-110,0,[[0,c],[1,c2]]);
-    ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(-40,-50,-118,-36);ctx.lineTo(-96,-22);ctx.lineTo(-112,-12);ctx.lineTo(-88,-4);ctx.lineTo(-100,8);ctx.quadraticCurveTo(-40,16,0,14);ctx.fill();
-    if(o.robo){ctx.strokeStyle='#c9ced8';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-10,0);ctx.lineTo(-90,-26);ctx.stroke()}ctx.restore()};
-  wing('#7a0f1d','#4a0712',.9);
-  // tail
-  ctx.fillStyle='#8a1020';ctx.beginPath();ctx.moveTo(-50,-4);ctx.lineTo(-96,-24);ctx.lineTo(-90,-6);ctx.lineTo(-100,6);ctx.lineTo(-86,10);ctx.lineTo(-96,22);ctx.lineTo(-48,12);ctx.fill();
-  if(o.robo){const fl=14+Math.random()*14;ctx.fillStyle='#ffb000';ctx.beginPath();ctx.moveTo(-40,30);ctx.lineTo(-30,30+fl*1.6);ctx.lineTo(-20,30);ctx.fill();ctx.fillStyle='#fff6b0';ctx.beginPath();ctx.moveTo(-36,30);ctx.lineTo(-30,30+fl);ctx.lineTo(-24,30);ctx.fill();
-    ctx.fillStyle=lin(ctx,-44,0,-16,0,[[0,'#7d8594'],[.5,'#e2e6ee'],[1,'#7d8594']]);ctx.beginPath();ctx.roundRect?ctx.roundRect(-44,6,28,26,6):ctx.rect(-44,6,28,26);ctx.fill()}
-  // body
-  ctx.fillStyle=lin(ctx,0,-36,0,30,[[0,'#ff4a55'],[.6,'#c41c2c'],[1,'#7a0f1d']]);ctx.beginPath();ctx.ellipse(0,0,62,34,-.08,0,TAU);ctx.fill();
-  ctx.fillStyle='#ffc08f';ctx.beginPath();ctx.ellipse(14,12,36,18,-.1,0,TAU);ctx.fill();
-  if(o.robo){const steel=lin(ctx,0,-34,0,24,[[0,'#f4f6fa'],[.5,'#aab2c0'],[1,'#5d6472']]);
-    if(o.phase<2){ctx.fillStyle=steel;ctx.beginPath();ctx.ellipse(-4,-6,50,26,-.08,Math.PI*1.05,Math.PI*1.95);ctx.lineTo(42,4);ctx.quadraticCurveTo(0,16,-48,2);ctx.fill();
-      ctx.strokeStyle='#4a505c';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-30,-22);ctx.lineTo(-24,8);ctx.moveTo(0,-30);ctx.lineTo(2,12);ctx.moveTo(24,-24);ctx.lineTo(26,8);ctx.stroke();
-      ctx.fillStyle='#3a3f4a';for(const [rx,ry] of [[-38,-8],[-14,-22],[12,-24],[34,-10],[-12,6],[14,6]]){ctx.beginPath();ctx.arc(rx,ry,2.2,0,TAU);ctx.fill()}
-      ctx.fillStyle='#ff1f3a';ctx.beginPath();ctx.arc(-2,-6,6,0,TAU);ctx.fill();ctx.fillStyle='#ffd0d6';ctx.beginPath();ctx.arc(-3.5,-7.5,2,0,TAU);ctx.fill()}
-    if(o.phase<1){ctx.fillStyle=steel;ctx.beginPath();ctx.moveTo(-60,-2);ctx.lineTo(-70,-20);ctx.lineTo(-44,-26);ctx.lineTo(-36,-6);ctx.fill()}
-    if(o.phase>=1&&(t>>2)%3===0){ctx.fillStyle='#ffd23f';ctx.fillRect(-20+Math.random()*40,-30+Math.random()*30,3,3)}}
-  // legs and talons
-  ctx.strokeStyle='#ffb000';ctx.lineWidth=5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-6,26);ctx.lineTo(-4,44);ctx.moveTo(10,26);ctx.lineTo(12,44);ctx.stroke();
-  // head
-  ctx.fillStyle=lin(ctx,40,-60,70,-10,[[0,'#ff5a64'],[1,'#b0182a']]);ctx.beginPath();ctx.arc(52,-26,24,0,TAU);ctx.fill();
-  if(!(o.robo&&o.phase<2)){ctx.fillStyle='#ffd23f';for(let k=0;k<3;k++){ctx.beginPath();ctx.moveTo(40+k*7,-44);ctx.lineTo(34+k*9,-70+k*4+Math.sin(t*.2+k)*2);ctx.lineTo(48+k*7,-46);ctx.fill()}}
-  ctx.fillStyle='#ffb000';ctx.beginPath();ctx.moveTo(70,-34);ctx.quadraticCurveTo(100,-28,104,-14);ctx.lineTo(72,-16);ctx.fill();
-  ctx.fillStyle='#ff7a00';ctx.beginPath();ctx.moveTo(72,-18);ctx.lineTo(100,-14);ctx.lineTo(74,-8);ctx.fill();
-  if(o.robo&&o.phase<2){ctx.fillStyle=lin(ctx,30,-56,70,-20,[[0,'#f6f8fb'],[1,'#7d8594']]);ctx.beginPath();ctx.arc(52,-26,27,Math.PI*.95,Math.PI*2.02);ctx.lineTo(76,-20);ctx.lineTo(30,-18);ctx.fill();
-    ctx.fillStyle='#3a3f4a';ctx.fillRect(36,-40,40,12);ctx.fillStyle=o.hurt?'#ffffff':'#ff1f3a';ctx.shadowColor='#ff1f3a';ctx.shadowBlur=14;ctx.fillRect(40,-37,34,6);ctx.shadowBlur=0;
-    ctx.strokeStyle='#c9ced8';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(44,-52);ctx.lineTo(40,-68);ctx.stroke();ctx.fillStyle=(t>>3)%2?'#ff1f3a':'#ffd23f';ctx.beginPath();ctx.arc(40,-70,4,0,TAU);ctx.fill()}
-  else if(o.robo){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(60,-30,8,0,TAU);ctx.fill();ctx.fillStyle='#111';ctx.beginPath();ctx.arc(63,-30,4,0,TAU);ctx.fill();
-    ctx.strokeStyle='#4a0712';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(48,-44);ctx.lineTo(70,-36);ctx.stroke()}
-  else{ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(60,-30,8,0,TAU);ctx.fill();ctx.fillStyle='#111';ctx.beginPath();ctx.arc(63,-30,4,0,TAU);ctx.fill();
-    ctx.strokeStyle='#4a0712';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(50,-42);ctx.lineTo(70,-36);ctx.stroke()}
-  wing('#ff5a64','#b0182a',1);
-  ctx.restore();
-}
-function drawPedros(ctx,x,y,s,t,mode){ // x,y: his feet
-  ctx.save();ctx.translate(x,y);ctx.scale(s,s);
-  const hang=mode==='hang',sit=mode==='sit',wave=mode==='wave';
-  if(hang)ctx.rotate(Math.sin(t*.12)*.12);
-  const kick=hang?Math.sin(t*.3):0,walk=mode==='walk'?Math.sin(t*.4):0;
-  // legs
-  ctx.strokeStyle='#4a3324';ctx.lineWidth=11;ctx.lineCap='round';ctx.beginPath();
-  if(sit){ctx.moveTo(-6,-44);ctx.lineTo(16,-40);ctx.lineTo(18,-18);ctx.moveTo(-2,-44);ctx.lineTo(20,-38);ctx.lineTo(24,-18)}
-  else{ctx.moveTo(-6,-46);ctx.lineTo(-8-kick*8-walk*8,-6);ctx.moveTo(6,-46);ctx.lineTo(8+kick*8+walk*8,-6)}
-  ctx.stroke();
-  ctx.fillStyle='#f4f4f4';const sh=sit?[[18,-16],[24,-16]]:[[-8-kick*8-walk*8,-4],[8+kick*8+walk*8,-4]];for(const [a,b] of sh){ctx.beginPath();ctx.ellipse(a+3,b,8,5,0,0,TAU);ctx.fill()}
-  ctx.fillStyle='#e03a3a';for(const [a,b] of sh)ctx.fillRect(a-2,b-1,10,2);
-  // shirt
-  ctx.fillStyle=lin(ctx,0,-80,0,-40,[[0,'#7d9bc4'],[1,'#4f6d96']]);ctx.beginPath();ctx.moveTo(-15,-78);ctx.lineTo(15,-78);ctx.lineTo(13,-42);ctx.lineTo(-13,-42);ctx.fill();
-  ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.arc(0,-62,5,0,TAU);ctx.fill();
-  // arms
-  ctx.strokeStyle='#d9a07a';ctx.lineWidth=8;ctx.beginPath();
-  if(hang){ctx.moveTo(-12,-74);ctx.lineTo(-6,-112);ctx.moveTo(12,-74);ctx.lineTo(6,-112)}
-  else if(wave){const a=Math.sin(t*.3)*10;ctx.moveTo(12,-74);ctx.lineTo(26+a,-104);ctx.moveTo(-12,-74);ctx.lineTo(-16,-48)}
-  else if(sit){ctx.moveTo(10,-74);ctx.lineTo(28,-66)}
-  else{ctx.moveTo(-12,-74);ctx.lineTo(-16-walk*6,-48);ctx.moveTo(12,-74);ctx.lineTo(16+walk*6,-48)}
-  ctx.stroke();
-  // head
-  ctx.fillStyle='#e2ab84';ctx.beginPath();ctx.arc(0,-92,15,0,TAU);ctx.fill();
-  ctx.fillStyle='#2a1a10';ctx.beginPath();ctx.arc(0,-96,15.5,Math.PI*.95,Math.PI*2.05);ctx.lineTo(14,-92);ctx.lineTo(-14,-92);ctx.fill();
-  ctx.beginPath();ctx.moveTo(-10,-108);ctx.lineTo(-4,-116);ctx.lineTo(0,-108);ctx.lineTo(6,-115);ctx.lineTo(10,-106);ctx.fill();
-  ctx.fillStyle='#111';ctx.beginPath();ctx.arc(-5,-90,2,0,TAU);ctx.arc(6,-90,2,0,TAU);ctx.fill();
-  ctx.strokeStyle='#8a3a2a';ctx.lineWidth=2;ctx.beginPath();
-  if(hang){ctx.arc(0,-82,3.5,0,TAU)}else{ctx.arc(0,-85,6,.2,Math.PI-.2)}ctx.stroke();
-  ctx.restore();
-}
+const drawBird=(...a)=>window.DXART.bird(...a),drawPedros=(...a)=>window.DXART.pedros(...a);
 function drawBirdLayer(ctx,t,world){
   if(boss){if(!world)return;const b=boss,x=sx(b.x),y=sy(b.y);
     if(b.portal){const r=150*b.portal;for(let i=5;i>0;i--){ctx.fillStyle=`hsla(${(t*4+i*50)%360},90%,${45+i*6}%,.8)`;ctx.beginPath();ctx.ellipse(x+40,y,r*i/5*.7,r*i/5,0,0,TAU);ctx.fill()}}
@@ -763,6 +698,7 @@ function post(ctx,t){
   const v=ctx.createRadialGradient(LW/2,LH*.55,LH*.35,LW/2,LH*.55,Math.max(LW,LH)*.8);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(40,20,10,.35)');ctx.fillStyle=v;ctx.fillRect(0,0,LW,LH);
   if(P.boostT>0){ctx.fillStyle=`rgba(92,242,255,${.07+Math.sin(t*.4)*.03})`;ctx.fillRect(0,0,LW,LH);
     ctx.strokeStyle='rgba(255,255,255,.4)';ctx.lineWidth=2;for(let i=0;i<10;i++){const y=60+rnd(i+t%13)*LH*.4,x=((rnd(i*3+t)*LW*1.4)-t*30%LW);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+80+rnd(i)*80,y);ctx.stroke()}}
+  if(HS>0){ctx.fillStyle='rgba(255,255,255,.3)';ctx.fillRect(0,0,LW,LH)}
   if(P.crash>0&&P.crash>40){ctx.fillStyle=`rgba(255,60,60,${(P.crash-40)/30})`;ctx.fillRect(0,0,LW,LH)}
 }
 function drawCallouts(ctx,t){

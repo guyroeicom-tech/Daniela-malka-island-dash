@@ -68,8 +68,9 @@ function updSound(){soundBtn.textContent=muted?'🔇 צליל כבוי':(!AC||AC
 function setMuted(m){muted=m;if(master)master.gain.value=m?0:.5;updSound()}
 soundBtn.addEventListener('click',()=>{const off=!AC||AC.state!=='running';initAudio();if(off&&!muted){tone(880,.1);return}setMuted(!muted)});
 const live=()=>AC&&AC.state==='running';
+let SJ=1; // pitch jitter for sound effects, so repeated sounds never feel identical
 function tone(f,dur,type='square',vol=.12,when=0,slide=0,dest,filter){
-  if(!live())return;const t=when||AC.currentTime,o=AC.createOscillator(),g=AC.createGain();
+  if(!live())return;if(!dest&&SJ!==1){f*=SJ;if(slide)slide*=SJ}const t=when||AC.currentTime,o=AC.createOscillator(),g=AC.createGain();
   o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+dur);
   g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
   let n=o;if(filter){const fl=AC.createBiquadFilter();fl.type='lowpass';fl.frequency.value=filter;fl.Q.value=4;o.connect(fl);n=fl}
@@ -98,6 +99,7 @@ const SFX={
   bump:()=>tone(120,.12,'triangle',.25,0,60),
 };
 /* music: each level picks a voice ('chip' = 80s, 'synth' = 90s) and gives note strings */
+{const last={};for(const k in SFX){const fn=SFX[k];SFX[k]=(...a)=>{const n=performance.now();if(last[k]&&n-last[k]<35)return;last[k]=n;SJ=1+(Math.random()-.5)*.08;try{fn(...a)}finally{SJ=1}}}} // jitter + rate limit
 const NOTE={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
 function nf(s){const m=/^([A-G])(#|b)?(\d)$/.exec(s);if(!m)return 0;return 440*Math.pow(2,(12*(+m[3]+1)+NOTE[m[1]]+(m[2]==='#'?1:m[2]==='b'?-1:0)-69)/12)}
 const split=s=>(s||'').trim().split(/\s+/);

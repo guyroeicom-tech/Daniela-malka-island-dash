@@ -134,11 +134,12 @@ async function enduroChecks(page, i, id) {
   await page.waitForTimeout(1600);
   ok(`${id}: a held wheelie scores as a trick`, await ev(() => DX_TEST.mode.state.wheelies >= 1));
   // nitro: Shift (or X / ⚡) burns the meter for extra speed
-  await ev(() => { DX_TEST.player.boost = 100; });
+  await ev(() => { const P = DX_TEST.player; P.boost = 100; P.x = 450; P.y = 0; P.air = false; P.s = 6; P.crash = 0; P.inv = 0; });
   const s0 = await ev(() => DX_TEST.mode.state.speed);
+  await ev(() => { window.__vmax = 0; window.__vi = setInterval(() => { const P = DX_TEST.player; window.__vmax = Math.max(window.__vmax, P.air ? Math.hypot(P.vx, P.vy) : P.s); }, 16); });
   await page.keyboard.down('ShiftLeft'); await page.waitForTimeout(50); await page.keyboard.up('ShiftLeft');
   await page.waitForTimeout(1300);
-  const bo = await ev(() => ({on: DX_TEST.player.boostT > 0, meter: DX_TEST.player.boost, speed: DX_TEST.mode.state.speed}));
+  const bo = await ev(() => { clearInterval(window.__vi); return {on: DX_TEST.player.boostT > 0, meter: DX_TEST.player.boost, speed: window.__vmax}; });
   ok(`${id}: Shift starts NITRO, faster than the normal top speed`, bo.on && bo.speed > 10.5, JSON.stringify(bo) + ' from ' + s0);
   ok(`${id}: nitro drains the meter`, bo.meter < 100, JSON.stringify(bo));
   if (SHOTS) await page.screenshot({path: `${shotDir}/${id}-boost.png`});
@@ -153,10 +154,13 @@ async function enduroChecks(page, i, id) {
     const r = await page.evaluate(({i, g}) => new Promise(res => { const T = DX_TEST, G = DX_STATE;
       G.levelIndex = i; T.start(i, null); T.api.checkpoint = {seg: g.seg - 2}; G.lives = 3; T.api.loseLife(); G.lives = 3; T.play(); T.god(false); T.mode.autopilot = true;
       const lives = G.lives, t0 = Date.now(); let fell = false;
-      const iv = setInterval(() => { const st = T.mode.state; T.player.boost = 0; if (st.fall) fell = true;
+      const iv = setInterval(() => { const st = T.mode.state; if (!g.nitro) T.player.boost = 0; if (st.fall) fell = true;
         if (st.gaps > 0 || fell || G.lives < lives || Date.now() - t0 > 15000) { clearInterval(iv); T.mode.autopilot = false; res({cleared: st.gaps > 0, fell, mega: g.mega, x: Math.round(st.x)}); } }, 16); }), {i, g});
-    ok(`${id}: water gap at ${g.seg}${g.mega ? ' (MEGA JUMP)' : ''} clears on the throttle alone, no nitro`, r.cleared && !r.fell, JSON.stringify(r));
+    ok(`${id}: water gap at ${g.seg}${g.mega ? ' (MEGA JUMP)' : ''}${g.nitro ? ' (step-up) clears with the nitro you get there' : ' clears on the throttle alone, no nitro'}`, r.cleared && !r.fell, JSON.stringify(r));
   }
+  const lay = await ev(() => DX_TEST.mode.layout);
+  ok(`${id}: three parts that get harder (more gaps, cliffs and drones later on)`, lay.parts.length === 3 && lay.parts[2].hazards > lay.parts[1].hazards && lay.parts[1].hazards > lay.parts[0].hazards && lay.cliffs >= 2, JSON.stringify(lay));
+  ok(`${id}: camera zoomed out (bike is a small part of the screen)`, await ev(() => DX_TEST.mode.zoom <= .6));
   // boss: rockets with X only, no god mode
   const fb = await playMode(page, i, {god: false, fromSeg: 'boss', limitMs: 60000});
   ok(`${id}: robo-bird beatable with X (rockets) only, without losing a life`, fb.bossSeen && fb.cleared && !fb.lost, JSON.stringify(fb));
@@ -450,7 +454,7 @@ async function modeChecks(page, i, id) {
       if (snow) ok(`${ids[i]}: rode through the ice cave`, r.caveSeen && r.caveDone, JSON.stringify(r));
       if (snow) ok(`${ids[i]}: giant cliff jump landed`, r.cliffs >= 1, JSON.stringify(r));
       if (bike) ok(`${ids[i]}: backflips and wheelies landed`, r.flips >= 1 && r.wheelies >= 1, JSON.stringify(r));
-      if (bike) ok(`${ids[i]}: jumped every water gap, incl. the MEGA JUMP`, r.gaps >= 6 && r.megas >= 1, JSON.stringify(r));
+      if (bike) ok(`${ids[i]}: jumped every water gap, incl. the step-up and the MEGA JUMP`, r.gaps >= 7 && r.megas >= 1, JSON.stringify(r));
       ok(`${ids[i]}: bot reached the boss`, r.bossSeen, JSON.stringify(r));
       ok(`${ids[i]}: never fell into a pit`, !r.fell, 'at x=' + r.maxX);
       ok(`${ids[i]}: boss beaten and level cleared (${r.secs}s)`, r.cleared, JSON.stringify(r));

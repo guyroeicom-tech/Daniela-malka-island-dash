@@ -46,6 +46,8 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-acti
 #controls #jump{background:var(--pink);border-radius:50%}
 #controls #fire{background:var(--teal)}
 #controls #sword{background:var(--violet)}
+#controls #trick{background:linear-gradient(135deg,#ff5cf0,#7b2fd6);align-self:center}
+#controls button[hidden]{display:none}
 #controls button.off{opacity:.3}
 #controls button.down{filter:brightness(1.4);transform:translateY(3px)}
 #bar{display:flex;gap:8px;flex:none}
@@ -81,7 +83,7 @@ body.touch #controls{display:flex}
 </div>
 <div id="controls">
   <div class="grp"><button id="left" aria-label="שמאלה">◀</button><button id="right" aria-label="ימינה">▶</button></div>
-  <div class="grp"><button id="fire" aria-label="נשק">🗡️</button><button id="jump" aria-label="קפיצה">▲</button></div>
+  <div class="grp"><div class="col"><button id="trick" class="sm" aria-label="תרגיל" hidden>🌀</button><button id="fire" aria-label="נשק">🗡️</button></div><button id="jump" aria-label="קפיצה">▲</button></div>
 </div>
 <div id="bar"><button id="pauseBtn" type="button">⏸ השהיה</button><button id="soundBtn" type="button">🔈 הפעלת צליל</button></div>
 <script src="js/sprites.js"></script>

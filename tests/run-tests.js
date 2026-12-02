@@ -130,7 +130,7 @@ async function playMode(page, index, {god = true, fromSeg = 0, limitMs = 150000}
       const done = G.state === 'clear' || G.state === 'tbc' || G.state === 'card' && G.levelIndex !== index;
       if (done || lost || performance.now() - t0 > limitMs) {
         clearInterval(iv); T.mode.autopilot = false; T.god(false);
-        resolve({cleared: done && !lost, fell, lost, bossSeen, maxSeg, bossSeg: T.mode.bossSeg, tricks, grinds, rescued: T.mode.rescued, state: G.state, energy: T.player && Math.round(T.player.energy), secs: Math.round((performance.now() - t0) / 1000)});
+        const fs = T.mode.state; resolve({cleared: done && !lost, fell, lost, bossSeen, maxSeg, bossSeg: T.mode.bossSeg, tricks, grinds, rescued: T.mode.rescued, maxCombo: fs.maxCombo, cliffs: fs.cliffs, avSeen: fs.avSeen, avDone: fs.avDone, state: G.state, energy: T.player && Math.round(T.player.energy), secs: Math.round((performance.now() - t0) / 1000)});
       }
     }, 16);
   }), {index, god, fromSeg, limitMs});
@@ -169,6 +169,24 @@ async function modeChecks(page, i, id) {
   await ev(() => { DX_TEST.player.boost = 10; });
   await page.keyboard.press('KeyB'); await page.waitForTimeout(100);
   ok(`${id}: no boost with an almost empty meter`, await ev(() => DX_TEST.player.boostT <= 0));
+  // trick key: C on the snow hops and starts a trick
+  await page.waitForFunction(() => !DX_TEST.mode.state.air && !DX_TEST.player.grind && DX_TEST.player.crash <= 0, null, {timeout: 4000}).catch(() => {});
+  await page.keyboard.press('KeyC'); await page.waitForTimeout(120);
+  ok(`${id}: trick key (C) on the snow jumps and does a trick`, await ev(() => DX_TEST.mode.state.air && DX_TEST.player.trick > 0));
+  // avalanche: escapable with the autopilot's steering and boost, without god mode
+  const av = await page.evaluate(i => new Promise(res => { const T = DX_TEST, G = DX_STATE, [a0, a1] = T.mode.avSeg;
+    G.levelIndex = i; T.start(i, null); T.api.checkpoint = {seg: a0 - 20}; G.lives = 3; T.api.loseLife(); G.lives = 3; T.play(); T.god(false); T.mode.autopilot = true;
+    const lives = G.lives, t0 = Date.now(); let seen = false;
+    const iv = setInterval(() => { const st = T.mode.state; if (st.av) seen = true;
+      if (st.seg > a1 + 3 || G.lives < lives || Date.now() - t0 > 30000) { clearInterval(iv); T.mode.autopilot = false; res({seen, escaped: st.avDone, lost: G.lives < lives, seg: st.seg}); } }, 50); }), i);
+  ok(`${id}: avalanche can be escaped with boost without losing a life`, av.seen && av.escaped && !av.lost, JSON.stringify(av));
+  // giant cliff: slow motion while flying
+  const cl = await page.evaluate(i => new Promise(res => { const T = DX_TEST, G = DX_STATE, c = T.mode.cliffSeg;
+    G.levelIndex = i; T.start(i, null); T.api.checkpoint = {seg: c - 25}; G.lives = 3; T.api.loseLife(); G.lives = 3; T.play(); T.god(true); T.mode.autopilot = true;
+    const t0 = Date.now(); let minTs = 1, air = 0;
+    const iv = setInterval(() => { const st = T.mode.state; minTs = Math.min(minTs, st.ts); if (st.air) air++;
+      if (st.cliffs > 0 || Date.now() - t0 > 15000) { clearInterval(iv); T.mode.autopilot = false; T.god(false); res({minTs, landed: st.cliffs > 0, airTicks: air}); } }, 30); }), i);
+  ok(`${id}: giant cliff jump goes into slow motion and lands`, cl.minTs < .6 && cl.landed, JSON.stringify(cl));
   // boss in view and beatable with X only (no god mode)
   const f = await playMode(page, i, {god: false, fromSeg: 'boss', limitMs: 60000});
   ok(`${id}: boss beatable with X only, without losing a life`, f.bossSeen && f.cleared && !f.lost, JSON.stringify(f));
@@ -252,7 +270,7 @@ async function modeChecks(page, i, id) {
       const iv = setInterval(() => { if (DX_STATE.state === 'play' && !DX_TEST.player.dead && DX_STATE.lives === l - 1) { clearInterval(iv); r(true); } }, 50);
       setTimeout(() => { clearInterval(iv); r(false); }, 5000); }));
     ok('running out of energy costs a life and respawns', lives);
-    ok('only one weapon button on screen', (await page.$$('#controls button')).length === 4 && !(await page.$('#sword')));
+    ok('only one weapon button on screen', (await page.$$('#controls button:not(#trick)')).length === 4 && !(await page.$('#sword')));
     // 1980 boss: laser missile, 3 hits
     await page.waitForTimeout(3000);
     const lz = await page.evaluate(() => new Promise(r => { DX_TEST.start(0, null); DX_TEST.play();
@@ -365,6 +383,9 @@ async function modeChecks(page, i, id) {
       const r = isMode ? await playMode(page, i) : await playLevel(page, i);
       if (isMode) ok(`${ids[i]}: bot rode the whole mountain and did tricks`, r.maxSeg > r.bossSeg - 20 && r.tricks > 0, JSON.stringify(r));
       if (isMode) ok(`${ids[i]}: bot slid along rails and boxes`, r.grinds >= 2, JSON.stringify(r));
+      if (isMode) ok(`${ids[i]}: trick combos build up (x3 or more)`, r.maxCombo >= 3, JSON.stringify(r));
+      if (isMode) ok(`${ids[i]}: avalanche chased her and she escaped`, r.avSeen && r.avDone, JSON.stringify(r));
+      if (isMode) ok(`${ids[i]}: giant cliff jump landed`, r.cliffs >= 1, JSON.stringify(r));
       ok(`${ids[i]}: bot reached the boss`, r.bossSeen, JSON.stringify(r));
       ok(`${ids[i]}: never fell into a pit`, !r.fell, 'at x=' + r.maxX);
       ok(`${ids[i]}: boss beaten and level cleared (${r.secs}s)`, r.cleared, JSON.stringify(r));
@@ -440,6 +461,7 @@ async function modeChecks(page, i, id) {
     await page.evaluate(() => { const P = DX_TEST.player; P.missiles = 2; P.hasSword = false; });
     await page.tap('#fire'); await page.waitForTimeout(100);
     ok('weapon button fires', await page.evaluate(() => DX_TEST.player.missiles === 1));
+    ok('no trick button in the side-view decades', await page.evaluate(() => document.getElementById('trick').hidden));
     await page.tap('#pauseBtn');
     ok('pause button works on phone', await page.evaluate(() => DX_STATE.state === 'paused'));
     if (!dev.includes('landscape')) {
@@ -448,6 +470,10 @@ async function modeChecks(page, i, id) {
       await page.evaluate(() => DX_STATE.state === 'paused' && dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyP'})));
       for (let i = 0; i < ids.length; i++) {
         if (await page.evaluate(i => !!DX.levels[i].mode, i)) {
+          await page.evaluate(i => { DX_TEST.start(i, null); DX_TEST.play(); }, i); await page.waitForTimeout(4000);
+          ok('portrait: trick button shown in the snowboard decade, at least 56px', await page.evaluate(() => { const b = document.getElementById('trick'); return !b.hidden && b.getBoundingClientRect().width >= 56; }));
+          await page.tap('#trick'); await page.waitForTimeout(150);
+          ok('portrait: tapping the trick button jumps and does a trick', await page.evaluate(() => DX_TEST.mode.state.air && DX_TEST.player.trick > 0));
           const r = await playMode(page, i);
           ok(`portrait: bot finishes ${ids[i]} (3D run)`, r.cleared && !r.fell, JSON.stringify(r));
           await page.waitForTimeout(500);

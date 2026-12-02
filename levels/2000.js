@@ -17,7 +17,7 @@ const rnd=(i)=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x
 const mix=(a,b,k)=>{const pa=[1,3,5].map(i=>parseInt(a.slice(i,i+2),16)),pb=[1,3,5].map(i=>parseInt(b.slice(i,i+2),16));return'rgb('+pa.map((v,i)=>Math.round(v+(pb[i]-v)*k)).join(',')+')'};
 
 /* ---------- track ---------- */
-let segs=[],N=0,ENT0=[],BOSS_SEG=0,CP_SEG=0;
+let segs=[],N=0,ENT0=[],BOSS_SEG=0,CP_SEG=0,AV_START=0,AV_END=0,CLIFF_SEG=0;
 function lastY(){return segs.length?segs[segs.length-1].p2.world.y:0}
 function addSeg(curve,y,o={}){const n=segs.length;
   segs.push(Object.assign({index:n,curve,p1:{world:{y:lastY(),z:n*SEG},camera:{},screen:{}},p2:{world:{y,z:(n+1)*SEG},camera:{},screen:{}},deco:[]},o))}
@@ -27,6 +27,7 @@ function road(enter,hold,leave,curve,dh,o){const y0=lastY(),n=enter+hold+leave;
   for(let i=0;i<leave;i++)addSeg(ease(curve,0,i/leave),ease(y0,y0+dh,(enter+hold+i)/n),o)}
 function ramp(len=8,rise=700){const y0=lastY();for(let i=1;i<=len;i++)addSeg(0,y0+rise*i/len,{ramp:true})}
 function hill(c,up,down){road(12,6,12,c,up);road(12,10,14,c,-down)}      // a crest you see the slope drop away behind
+function cliff(){const y0=lastY();for(let i=1;i<=12;i++)addSeg(0,y0+1400*i/12,{ramp:true,cliff:true});road(2,6,4,0,-7000);road(10,40,10,0,-1500)}
 function kicker(){ramp(5,420);road(2,4,10,0,-1000)}                      // small jump with a steep landing
 function gap(len){const y0=lastY();for(let i=0;i<len;i++)addSeg(0,y0-60*(i+1),{gap:true})}
 function ent(seg,kind,x,o={}){ENT0.push(Object.assign({kind,seg,x},o))}
@@ -66,11 +67,12 @@ function build(){
   road(10,30,10,0,-800);ramp();gap(8);road(5,10,5,0,-300);
   a=segs.length;road(10,70,10,-1,-2000);                      // second snow park
   ent(a+10,'rail',.45,{len:28});ent(a+40,'rail',-.45,{len:26});ent(a+68,'box',0,{len:20});kicker();hill(0,1600,3400);
-  a=segs.length;road(20,110,20,0,-4200);                      // steep straight: speed and gems
+  a=segs.length;AV_START=a+5;road(20,220,20,0,-7000);AV_END=segs.length-10; // steep straight: the avalanche chase
+  ent(a+160,'gem',.4);ent(a+200,'gem',-.4);ent(a+230,'fruit',0);
   for(let i=0;i<5;i++)ent(a+15+i*26,i%2?'gem':'fruit',[-.5,.5,0,-.4,.4][i]);ent(a+70,'rock',-.1);ent(a+100,'rock',.3);
   a=segs.length;road(40,70,40,4,-2400);
   ent(a+20,'goat',1.1,{vx:-.013});ent(a+50,'snowman',0);ent(a+80,'ball',-.4);ent(a+110,'fruit',.4);ent(a+130,'goat',-1.1,{vx:.013});
-  kicker();road(10,30,10,0,-1000);ramp(10,900);gap(12);road(10,20,10,0,-600); // final big air
+  kicker();road(10,30,10,0,-800);CLIFF_SEG=segs.length;cliff();road(10,20,10,0,-600); // the giant cliff jump
   BOSS_SEG=segs.length+20;
   road(10,330,10,0,-300);                                     // valley: boss arena (flat, straight)
   N=segs.length;decorate();
@@ -81,7 +83,7 @@ function groundY(z){const s=segAt(z),p=(z%SEG)/SEG;return s.p1.world.y+(s.p2.wor
 
 /* ---------- game state ---------- */
 let API_=null,GEN=0,FOV=1,introBird=null;const SPR=()=>API_&&API_.S;
-let TRAIL=[],ped=null;
+let TRAIL=[],ped=null,av=null,TS=1,ORB=0,cliffT=0,callout=null;
 let P=null,E=[],FX=[],SHOTS=[],boss=null,camY=0,skyX=0,introT=0,clearT=0,autopilot=false,pops=[];
 const ENT_DEF={rock:{w:.26,h:160},tree:{w:.32,h:1400},snowman:{w:.3,h:560},goat:{w:.3,h:480},ball:{w:.3,h:360},
   ice:{w:.6,h:0,flat:true},fruit:{w:.25,h:0,pick:true,float:260},gem:{w:.25,h:0,pick:true,float:300},gate:{w:2.2,h:0,flat:true},
@@ -91,11 +93,11 @@ function reset(api,opts){
   const cp=opts&&opts.checkpoint;
   const startSeg=cp?cp.seg:10;
   P={x:0,z:startSeg*SEG-PLAYER_Z,y:0,vy:0,air:false,speed:cp?MAXS*.5:0,energy:100,dead:false,inv:cp?90:0,crash:0,boost:20,boostT:0,
-     trick:0,tricks:0,tk:0,tkind:'spin',grind:null,grinds:0,gT:0,lean:0,fall:0,cd:0,deadT:0,missiles:0,hasSword:false,onGround:true};
-  P.y=groundY(P.z+PLAYER_Z);camY=P.y+CAMH;
+     trick:0,tricks:0,tk:0,combo:0,comboT:0,maxCombo:0,bigAir:false,cliff:false,cliffs:0,avDone:false,avSeen:false,autoTrick:false,tkind:'spin',grind:null,grinds:0,gT:0,lean:0,fall:0,cd:0,deadT:0,missiles:0,hasSword:false,onGround:true};
+  P.y=groundY(P.z+PLAYER_Z);camY=P.y+CAMH;P.avDone=startSeg>AV_START;
   E=ENT0.filter(e=>e.seg>startSeg+5).map(e=>Object.assign({},ENT_DEF[e.kind],e,{z:e.seg*SEG+(e.len?0:SEG/2),z2:(e.seg+(e.len||0))*SEG+SEG/2,alive:true,t:0}));
   if(cp)E.push(...ENT0.filter(e=>e.kind==='gate'&&e.seg===startSeg).map(e=>Object.assign({},ENT_DEF.gate,e,{z:e.seg*SEG+SEG/2,alive:true,lit:true})));
-  FX=[];SHOTS=[];pops=[];TRAIL=[];ped=null;boss=null;introT=cp?999:0;clearT=0;skyX=0;
+  FX=[];SHOTS=[];pops=[];TRAIL=[];ped=null;av=null;TS=1;ORB=0;cliffT=0;callout=null;boss=null;introT=cp?999:0;clearT=0;skyX=0;
   return P;
 }
 const pz=()=>P.z+PLAYER_Z;
@@ -125,7 +127,7 @@ function update(api,phase,pressed){
   const god=api.god;
   // steering
   let st=(api.kR()?1:0)-(api.kL()?1:0);
-  if(autopilot){const a=pilot();st=a.st;if(a.jump)P.wantJump=true;if(a.trick&&(P.air||P.grind)&&!P.trick)startTrick(api)}
+  if(autopilot){const a=pilot();st=a.st;if(a.jump)P.wantJump=true;if(a.trick&&(P.air||P.grind)&&!P.trick)startTrick(api);if(a.boost)startBoost(api)}
   const sp=P.speed/MAXS,seg=segAt(pz());
   const onIce=E.some(e=>e.kind==='ice'&&Math.abs(e.z-pz())<SEG*1.5&&Math.abs(e.x-P.x)<e.w/2);
   if(P.crash>0){P.crash--;st=0}
@@ -154,14 +156,17 @@ function update(api,phase,pressed){
   if(P.grind){const g3=GEN;grindStep(api);if(GEN!==g3)return}
   else if(!P.air){
     if(cur.gap){P.air=true;P.vy=0}
-    else if(prev.ramp&&!cur.ramp){P.air=true;P.vy=Math.max(P.vy,30,(prev.p2.world.y-prev.p1.world.y)/SEG*P.speed);api.SFX.jump();pops.push({s:'BIG AIR!',t:0})}
+    else if(prev.ramp&&!cur.ramp){P.air=true;P.vy=Math.max(P.vy,30,(prev.p2.world.y-prev.p1.world.y)/SEG*P.speed);api.SFX.jump();P.bigAir=true;if(prev.cliff){P.cliff=true;cliffT=0;api.tone(180,.8,'sawtooth',.05,0,90)}}
     else{P.vy=(g-P.y);P.y=g}
   }
-  if(P.air&&!P.grind){P.vy-=GRAV;P.y+=P.vy;
+  if(P.air&&!P.grind){P.vy-=GRAV*TS;P.y+=P.vy*TS;
+    if(P.autoTrick&&!P.trick){P.autoTrick=false;startTrick(api)}
     if(cur.gap||segAt(pz()+SEG*2).gap)P.speed=Math.max(P.speed,MAXS*.6); // always carry over a crevasse once airborne
-    if(P.trick>0){P.trick++;if(P.trick>26)trickDone(api,500,30)}
+    if(P.trick>0){P.trick+=TS;if(P.trick>26)trickDone(api,500,30)}
     if(P.y<=g&&!cur.gap){ // landing
-      P.air=false;P.y=g;P.vy=0;
+      P.air=false;P.y=g;P.vy=0;P.autoTrick=false;
+      if(P.trick<=0||P.trick>=13){if(P.cliff){P.cliffs++;addCombo(api,1000,'HUGE AIR');call('HUGE AIR!')}else if(P.bigAir)addCombo(api,200,'BIG AIR')}
+      P.cliff=false;P.bigAir=false;
       if(P.trick>=13)trickDone(api,300,20); // more than half way round: a sketchy but landed trick
       if(P.trick>0){P.trick=0;const g2=GEN;crash(api,god,'wipe');if(GEN!==g2)return}else{for(let i=0;i<10;i++)FX.push({k:'snow',x:0,y:0,vx:(Math.random()-.5)*4,vy:-Math.random()*3,life:24})}
     }
@@ -185,16 +190,36 @@ function update(api,phase,pressed){
   updFX();
   // boss arena
   if(!boss&&pz()>BOSS_SEG*SEG)startBoss(api);
+  if(!P.air&&!P.grind&&P.comboT>0&&--P.comboT===0)P.combo=0;
+  if(callout&&++callout.t>80)callout=null;
+  // giant cliff: slow motion near the top of the jump while the camera swings round her
+  const slow=P.cliff&&P.air&&P.vy>-40;TS=slow?Math.max(.4,TS-.05):Math.min(1,TS+.08);
+  ORB+=((P.cliff&&P.air?1:0)-ORB)*.12;if(P.cliff)cliffT++;
+  // avalanche: a wall of snow chases her down the steep straight; boost to get away
+  const sg=Math.floor(pz()/SEG);
+  if(!av&&!P.avDone&&sg>=AV_START&&sg<AV_END){av={z:pz()-SEG*14,t:0};P.avSeen=true;P.boost=Math.max(P.boost,60);api.G.shake=24;call('AVALANCHE! BOOST!');api.noise(1.2,.12)}
+  if(av){av.t++;av.z+=MAXS*1.08;const gapZ=pz()-av.z;
+    if(av.t%20===0){api.G.shake=Math.max(api.G.shake,gapZ<SEG*6?6:3);api.noise(.3,.04)}
+    if(gapZ<SEG*.6){const g4=GEN;crash(api,god,'avalanche');if(GEN!==g4)return;av.z=pz()-SEG*9}
+    if(sg>=AV_END){av=null;P.avDone=true;addCombo(api,1000,'ESCAPED');call('ESCAPED!')}}
   if(boss)updBoss(api,god);
   wrapArena();
 }
-function moveZ(){P.z+=P.speed}
+function moveZ(){P.z+=P.speed*TS}
 const TRICKS={spin:'360',flip:'FLIP',grab:'GRAB'};
-function trickDone(api,pts,bst){P.trick=0;P.tricks++;P.boost=Math.min(100,P.boost+bst);api.G.score+=pts;pops.push({s:TRICKS[P.tkind]+' +'+pts,t:0});api.SFX.power()}
+function trickDone(api,pts,bst){P.trick=0;P.tricks++;P.boost=Math.min(100,P.boost+bst);addCombo(api,pts,TRICKS[P.tkind]);api.SFX.power()}
+function call(t){callout={s:t,t:0}}
+function addCombo(api,base,label){ // every trick, grind, close call and big air in a row builds the combo
+  P.combo++;P.comboT=200;P.maxCombo=Math.max(P.maxCombo,P.combo);const mul=Math.min(P.combo,5),pts=base*mul;api.G.score+=pts;
+  pops.push({s:label+' +'+pts+(mul>1?' x'+mul:''),t:0});
+  if(P.combo===3){call('NICE!')}
+  if(P.combo===5){call('TRICKY!');P.boost=100;api.tone(523,.12,'square',.06);api.tone(784,.2,'square',.06,.12)}
+  if(P.combo===8){call('SUPER TRICKY!!');P.boost=100;api.G.score+=2000;api.tone(784,.12,'square',.06);api.tone(1047,.3,'square',.06,.12)}
+}
 function grindStep(api){ // sliding along a rail or box: locked to it, sparks, points and boost
   const r=P.grind,z=pz();
-  if(P.trick>0){P.trick++;if(P.trick>26)trickDone(api,400,20)}
-  if(!r.alive||z>r.z2){P.grind=null;P.air=true;P.vy=22;P.grinds++;const pts=100+P.gT*4;api.G.score+=pts;pops.push({s:(r.kind==='box'?'BOX':'RAIL')+' +'+pts,t:0});api.SFX.jump();return}
+  if(P.trick>0){P.trick+=TS;if(P.trick>26)trickDone(api,400,20)}
+  if(!r.alive||z>r.z2){P.grind=null;P.air=true;P.vy=22;P.grinds++;addCombo(api,100+P.gT*4,r.kind==='box'?'BOX':'RAIL');api.SFX.jump();return}
   P.x+=(r.x-P.x)*.35;P.y=groundY(z)+r.top;P.speed+=(MAXS*.6-P.speed)*.1;P.vy=0;P.gT++;P.boost=Math.min(100,P.boost+.3);
   if(api.G.t%2===0)FX.push({k:'spark',x:(Math.random()-.5)*12,y:-2,vx:(Math.random()-.5)*3,vy:-Math.random()*2.5,life:14});
   if(api.G.t%6===0)api.tone(1400+Math.random()*300,.03,'square',.02);
@@ -205,7 +230,7 @@ function wrapArena(){ // the valley is endless while the boss fight lasts: jump 
 function rescue(){P.fall=0;P.air=false;let s=segAt(pz());while(s.gap){P.z+=SEG;s=segAt(pz())}P.y=groundY(pz());P.vy=0}
 function crash(api,god,why){
   if(P.inv>0)return;
-  P.crash=40;P.inv=90;P.speed*=.35;P.trick=0;api.SFX.hit();api.G.shake=10;
+  P.crash=40;P.inv=90;P.speed*=.35;P.trick=0;P.autoTrick=false;P.combo=0;P.comboT=0;api.SFX.hit();api.G.shake=10;
   if(!god)P.energy-=15;
   for(let i=0;i<14;i++)FX.push({k:'snow',x:0,y:-10,vx:(Math.random()-.5)*6,vy:-Math.random()*4,life:30});
   if(P.energy<=0&&!god){P.dead=true;api.SFX.die();api.loseLife()}
@@ -230,7 +255,7 @@ function updEnts(api,god){
       continue}
     if(Math.abs(e.z-z)>SEG*.6)continue;
     const hit=Math.abs(e.x-P.x)<(e.w+.2)/2;
-    if(!hit&&!e.nm&&!e.pick&&!e.flat&&Math.abs(e.x-P.x)<(e.w+.2)/2+.22&&P.y-groundY(z)<(e.h||0)){e.nm=true;P.boost=Math.min(100,P.boost+12);G_score(api,150);pops.push({s:'CLOSE! +150',t:0})}
+    if(!hit&&!e.nm&&!e.pick&&!e.flat&&Math.abs(e.x-P.x)<(e.w+.2)/2+.22&&P.y-groundY(z)<(e.h||0)){e.nm=true;P.boost=Math.min(100,P.boost+12);addCombo(api,150,'CLOSE!')}
     if(!hit){if(e.kind==='gate'&&!e.lit){e.lit=true;api.checkpoint={seg:e.seg};api.SFX.power()}continue}
     if(e.kind==='gate'){if(!e.lit){e.lit=true;api.checkpoint={seg:e.seg};api.SFX.power()}continue}
     if(e.kind==='fruit'){if(P.y-groundY(z)<e.float+300){e.alive=false;P.energy=Math.min(100,P.energy+14);api.G.score+=100;api.SFX.fruit()}continue}
@@ -278,13 +303,18 @@ function hit(api,n){const b=boss;if(!b||b.dead)return;b.hp-=n;b.inv=30;api.SFX.b
 function updPed(){if(!ped)return;
   if(ped.h>0||ped.vy>0){ped.vy-=1.6;ped.h+=ped.vy;if(ped.h<=0){ped.h=0;if(ped.vy<-10){ped.vy=-ped.vy*.3;FX.push({k:'poof',z:ped.z,x:ped.x,life:30})}else{ped.vy=0;ped.land++}}}
   else ped.land++}
+function trick(api){
+  if(!P||P.crash>0||P.fall||introT<200)return;
+  if((P.air||P.grind)&&!P.trick){startTrick(api);return}
+  if(!P.air&&!P.grind){P.wantJump=true;P.autoTrick=true}
+}
 function action(api){
   if(boss&&!boss.dead){if(P.cd>0)return;P.cd=18;SHOTS.push({z:pz()+80,x:P.x,v:P.speed+95,life:60,y:P.y+300});api.SFX.bow?api.SFX.bow():api.SFX.missile();return}
   if((P.air||P.grind)&&!P.trick){startTrick(api);return}
   if(!P.air&&startBoost(api))return;
   api.tone(160,.06,'square',.05);
 }
-function icon(api){if(boss&&!boss.dead)return'❄️';if(P&&(P.air||P.grind))return'🌀';return P&&P.boost>=25&&P.boostT<=0?'⚡':'🏂'}
+function icon(api){return boss&&!boss.dead?'❄️':'⚡'} // the trick button (🌀) is separate; this one is boost, or snowballs at the boss
 
 /* ---------- autopilot (used by the release tests to play the whole run) ---------- */
 function pilot(){
@@ -306,6 +336,7 @@ function pilot(){
   const d=best-P.x;res.st=Math.abs(d)<.04?0:Math.sign(d);
   if(P.air&&!P.trick&&P.vy>14)res.trick=true;
   if(P.grind&&!P.trick&&P.gT===6)res.trick=true;
+  if(av&&pz()-av.z<SEG*9&&P.boost>=25&&P.boostT<=0&&!P.air)res.boost=true;
   return res;
 }
 
@@ -319,18 +350,26 @@ function project(p,cx,cy,cz,off){
 }
 const toScreen=(x,y,z,cx)=>{const cz=z-P.z;if(cz<=40)return null;const sc=DEPTH/cz;return{x:W/2+sc*(x*RW-cx)*PXU,y:H/2-sc*(y-camY)*H/2,s:sc}};
 let lastCX=[];
+const camX=()=>Math.sin(cliffT*.03)*ORB*RW*.22;
 function render(ctx,api,state){
+  const roll=Math.sin(cliffT*.03)*ORB*.14;
+  ctx.save();if(ORB>.01){ctx.translate(W/2,H/2);ctx.rotate(roll);ctx.scale(1+ORB*.18,1+ORB*.18);ctx.translate(-W/2,-H/2)}
+  renderWorld(ctx,api,state);ctx.restore();
+  if(ORB>.01){const bh=H*.09*ORB;ctx.fillStyle='#000';ctx.fillRect(0,0,W,bh);ctx.fillRect(0,H-bh,W,bh)}
+  if(P)hud(ctx,api,api.G.t);
+}
+function renderWorld(ctx,api,state){
   const t=api.G.t;
   drawSky(ctx,t);
   if(!P)return;
   // road
   const base=segAt(P.z),bp=(P.z%SEG)/SEG;
-  let x=0,dx=-(base.curve*bp),maxY=H;const cx=P.x*RW;
+  let x=0,dx=-(base.curve*bp),maxY=H;const cx=P.x*RW+camX();const cyL=camY+ORB*Math.max(0,(P.y-groundY(pz()))*.9-350);
   const list=[];
   for(let n=0;n<DRAW;n++){
     const s=segs[(base.index+n)%N],looped=s.index<base.index,off=looped?N*SEG:0;
     s.p1.world.x=x;s.p2.world.x=x+dx;
-    project(s.p1,cx,camY,P.z,off);project(s.p2,cx,camY,P.z,off);
+    project(s.p1,cx,cyL,P.z,off);project(s.p2,cx,cyL,P.z,off);
     x+=dx;dx+=s.curve;
     s.clip=maxY;s.fogN=n/DRAW;s.cxOff=s.p1.world.x;
     list.push(s);
@@ -346,15 +385,15 @@ function render(ctx,api,state){
   }
   drawTrail(ctx,list);
   drawEntsAndActors(ctx,list,t);
+  drawAvalanche(ctx,t);
   drawPlayer(ctx,t);
   drawFX(ctx,t);
   post(ctx,t);
-  hud(ctx,api,t);
 }
 function segScreen(s,frac,xw){ // screen point on segment s at fraction frac, lateral world x (road units)
   const a=s.p1.screen,b=s.p2.screen;const sc=a.scale+(b.scale-a.scale)*frac;
   const wx=s.p1.world.x+(s.p2.world.x-s.p1.world.x)*frac;
-  const camx=P.x*RW;
+  const camx=P.x*RW+camX();
   return{x:W/2+sc*(wx+xw*RW-camx)*PXU,y:a.y+(b.y-a.y)*frac,s:sc}
 }
 function drawSky(ctx,t){
@@ -574,6 +613,15 @@ function drawPlayer(ctx,t){
   drawDaniela(ctx,g.x,y,sc,P.lean,P.trick/26,t,P.crash,P.tkind,P.air,P.grind);ctx.globalAlpha=1;
   P._sx=g.x;P._sy=y;P._sc=sc;
 }
+function drawAvalanche(ctx,t){
+  if(!av)return;const k=Math.max(0,Math.min(1,1-(pz()-av.z)/(SEG*14)));
+  const top=H*(1-.1-k*.34);
+  ctx.fillStyle='rgba(235,245,255,.95)';ctx.fillRect(0,top+14,W,H-top);
+  for(let i=0;i<16;i++){const x=i*W/14-10+Math.sin(t*.09+i)*8,y=top+Math.sin(t*.13+i*1.7)*10,r=22+Math.sin(t*.07+i*2.3)*7+k*10;
+    ctx.fillStyle=i%2?'#ffffff':'#e3eefa';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.fillStyle='rgba(150,180,215,.35)';ctx.beginPath();ctx.arc(x+r*.3,y+r*.35,r*.6,0,7);ctx.fill()}
+  for(let i=0;i<12;i++){const x=(rnd(i)*W+t*3*(i%2?1:-1))%W,y=top-10-((t*2+i*23)%50);ctx.fillStyle='#fff';ctx.fillRect(x,y,3,3)}
+  if(k>.55&&(t>>3)%2){ctx.strokeStyle='rgba(255,60,80,.7)';ctx.lineWidth=6;ctx.strokeRect(3,3,W-6,H-6)}
+}
 function drawFX(ctx,t){
   for(const f of FX){
     if(f.k==='line'){const a=f.x*6.283,r0=H*(.25+f.y*.2)+(8-f.life)*14,r1=r0+H*.25;ctx.strokeStyle='rgba(255,255,255,'+(f.life/10)+')';ctx.lineWidth=1.5;
@@ -588,6 +636,9 @@ function drawFX(ctx,t){
   }
   // floating trick text
   // small and up in the sky, never over the slope (only the newest one)
+  if(callout){const c=callout,k=Math.min(1,c.t/8),a=c.t>60?1-(c.t-60)/20:1;ctx.save();ctx.globalAlpha=Math.max(0,a);ctx.translate(W/2,H*.3);ctx.scale(.6+k*.4+Math.sin(c.t*.3)*.03,.6+k*.4);
+    ctx.font='900 22px Rubik,sans-serif';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#160c2b';ctx.strokeText(c.s,0,0);
+    ctx.fillStyle=grad(ctx,-18,4,[[0,'#ffe066'],[.5,'#ff5cf0'],[1,'#5cf2ff']]);ctx.fillText(c.s,0,0);ctx.restore()}
   const q=pops[pops.length-1];if(q){ctx.globalAlpha=Math.min(1,(50-q.t)/15);ctx.fillStyle='#ff3fa4';ctx.font='900 9px Rubik,sans-serif';ctx.textAlign='center';ctx.lineWidth=2;ctx.strokeStyle='#fff';
     const y=H*.24-q.t*.1;ctx.strokeText(q.s,W/2,y);ctx.fillText(q.s,W/2,y)}
   ctx.globalAlpha=1;
@@ -609,6 +660,9 @@ function hud(ctx,api,t){
   ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(6,6,104,10);
   ctx.fillStyle=grad(ctx,6,16,low?[[0,'#ffd23f'],[1,'#ff3b3b']]:[[0,'#9dff9a'],[1,'#1fae4a']]);ctx.fillRect(8,8,100*e,6);
   ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(6.5,6.5,103,9);
+  // combo counter under the meters
+  if(P.combo>1){ctx.fillStyle='#ffd23f';ctx.font='900 10px Rubik,sans-serif';ctx.textAlign='left';ctx.fillText('COMBO x'+P.combo,6,nr?52:38);
+    ctx.fillStyle='rgba(255,210,63,.6)';ctx.fillRect(6,nr?55:41,60*P.comboT/200,2)}
   // boost meter
   const b=P.boost/100;ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(6,18,104,6);ctx.fillStyle=P.boostT>0?((t>>1)%2?'#ffffff':'#5cf2ff'):P.boost>=25?((t>>3)%2?'#5cf2ff':'#9ff8ff'):'#2fb8ff';ctx.fillRect(7,19,102*b,4);
   ctx.fillStyle='rgba(255,255,255,.5)';ctx.fillRect(6+104*.25,18,1,6);
@@ -641,13 +695,13 @@ const R={
 
 const MODE={
   init:(api,opts)=>reset(api,opts),
-  update,render,action,icon,
+  update,render,action,icon,trick,
   hitBoss:(api,n)=>{if(boss){boss.inv=0;hit(api,n)}},
   clearFrames:400,noCutscenes:true,
   get boss(){return boss},get player(){return P},
   get autopilot(){return autopilot},set autopilot(v){autopilot=v},
-  get entities(){return E},get bossSeg(){return BOSS_SEG},get ped(){return ped},get rescued(){return !!(ped&&ped.land>20)},
-  get state(){return{z:pz(),seg:Math.floor(pz()/SEG),N,BOSS_SEG,CP_SEG,fall:P&&P.fall,air:P&&P.air,speed:P&&P.speed,x:P&&P.x,tricks:P&&P.tricks,grinds:P&&P.grinds,grind:!!(P&&P.grind),intro:introT<200,ents:E.length}},
+  get entities(){return E},get bossSeg(){return BOSS_SEG},get avSeg(){return[AV_START,AV_END]},get cliffSeg(){return CLIFF_SEG},get ped(){return ped},get rescued(){return !!(ped&&ped.land>20)},
+  get state(){return{z:pz(),seg:Math.floor(pz()/SEG),N,BOSS_SEG,CP_SEG,fall:P&&P.fall,air:P&&P.air,speed:P&&P.speed,x:P&&P.x,tricks:P&&P.tricks,grinds:P&&P.grinds,combo:P&&P.combo,maxCombo:P&&P.maxCombo,cliffs:P&&P.cliffs,avSeen:P&&P.avSeen,avDone:P&&P.avDone,av:!!av,ts:TS,grind:!!(P&&P.grind),intro:introT<200,ents:E.length}},
   get trackLength(){return N},
 };
 

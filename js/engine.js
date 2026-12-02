@@ -136,6 +136,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyM'){setMuted(!muted);return}
   if(e.code==='KeyP'||e.code==='Escape'||(e.code==='Enter'&&(G.state==='play'||G.state==='paused'))){togglePause();return}
   if(G.state==='play'){
+    if((e.code==='KeyC'||e.code==='KeyV')&&L&&L.mode&&L.mode.trick){L.mode.trick(API);return} // trick key in decades that have tricks
     if(['KeyX','KeyJ','KeyZ','KeyK','KeyC'].includes(e.code))attack(); // one weapon key: X (others kept as aliases)
   }
 });
@@ -144,7 +145,7 @@ addEventListener('blur',()=>{for(const k in keys)keys[k]=false;if(G.state==='pla
 const TOUCHKEY={left:'ArrowLeft',right:'ArrowRight',jump:'Space'};
 document.querySelectorAll('#controls button').forEach(b=>{
   const on=e=>{e.preventDefault();b.classList.add('down');try{b.setPointerCapture(e.pointerId)}catch(_){}
-    anyPress=true;if(b.id==='fire')attack();else{keys[TOUCHKEY[b.id]]=true;if(b.id==='jump')jumpTap=true}};
+    anyPress=true;if(b.id==='fire')attack();else if(b.id==='trick'){if(G.state==='play'&&L&&L.mode&&L.mode.trick)L.mode.trick(API)}else{keys[TOUCHKEY[b.id]]=true;if(b.id==='jump')jumpTap=true}};
   const off=()=>{b.classList.remove('down');if(TOUCHKEY[b.id])keys[TOUCHKEY[b.id]]=false};
   b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('lostpointercapture',off);
   b.addEventListener('contextmenu',e=>e.preventDefault());
@@ -307,6 +308,7 @@ function hideMsg(){msgEl.hidden=true;msgT=0}
 function showCap(text){capEl.textContent=text;capEl.hidden=false}
 function hideCap(){capEl.hidden=true}
 function updButtons(){
+  const tb=$('trick');if(tb){const on=!!(L&&L.mode&&L.mode.trick);if(tb.hidden===on)tb.hidden=!on}
   const fi=$('fire');if(!fi||!P)return;
   if(L&&L.mode){const ic=L.mode.icon(API);if(fi.textContent!==ic)fi.textContent=ic;fi.classList.remove('off');return}
   const bw=boss&&!boss.dead&&P.bossW;
